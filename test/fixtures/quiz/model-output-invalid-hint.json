@@ -1,0 +1,47 @@
+{
+  "questions": [
+    {
+      "kind": "choice",
+      "prompt": "fetchBooks() の先頭に追加された if 文の役割として正しいものはどれですか？",
+      "choices": [
+        { "text": "保存済みの結果があれば、通信をしないでそれを返す", "correct": true },
+        { "text": "通信に失敗したときに、空の一覧を返して処理を続ける", "correct": false },
+        { "text": "ユーザーIDが空文字のときに、処理を途中で打ち切る", "correct": false },
+        { "text": "取得した一覧を、タイトルの順番に並べ替えて返す", "correct": false }
+      ],
+      "lookAt": ["src/api/books.ts"],
+      "hints": {
+        "weak": "正解は「保存済みの結果があれば、通信をしないでそれを返す」です。",
+        "stronger": "選択肢 B ではありません。"
+      }
+    },
+    {
+      "kind": "choice",
+      "prompt": "writeCache() が呼ばれるのは、どんなときですか？",
+      "choices": [
+        { "text": "APIの結果が空の配列だった場合も含めて、取得のたびに呼ばれる", "correct": true },
+        { "text": "APIの結果が1件以上あった場合に限って、取得のあとで呼ばれる", "correct": false },
+        { "text": "以前に保存した値が見つかった場合に限って、最後に呼ばれる", "correct": false },
+        { "text": "アプリを起動した直後に、すべてのユーザーについて一度だけ呼ばれる", "correct": false }
+      ],
+      "lookAt": ["src/api/books.ts"],
+      "hints": {
+        "weak": "src/api/books.ts で、通信のあとに置かれた代入と保存の順番を見てください。",
+        "stronger": "res.data が空のときに books へ何が入り、その値が保存処理に渡るかを追ってください。"
+      }
+    },
+    {
+      "kind": "free",
+      "prompt": "この変更で、同じユーザーの本の一覧を2回目に読み込むとき、何が変わりますか？1〜3文で説明してください。",
+      "rubric": [
+        { "id": "p1", "text": "2回目はネットワーク通信をせず、保存しておいた結果を返す", "required": true },
+        { "id": "p2", "text": "1回目の結果が空の一覧でも保存されるので、2回目も通信しない", "required": true }
+      ],
+      "lookAt": ["src/cache.ts"],
+      "hints": {
+        "weak": "src/cache.ts の保存先がいつ作られ、いつ消えるかを考えてみてください。",
+        "stronger": "1回目に一覧が0件だった場合、2回目の呼び出しで分岐の条件がどう評価されるかを追ってください。"
+      }
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "name": "pr-quiz",
+  "version": "0.1.0",
+  "private": true,
+  "description": "PR understanding quiz as a reusable GitHub Actions workflow",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node esbuild.config.mjs",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm run test"
+  },
+  "dependencies": {
+    "@octokit/rest": "22.0.1",
+    "picomatch": "4.0.7"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "@types/picomatch": "4.0.3",
+    "esbuild": "0.28.2",
+    "typescript": "6.0.3",
+    "vitest": "5.1.0",
+    "yaml": "2.9.1"
+  }
+}

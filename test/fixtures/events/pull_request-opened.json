@@ -1,0 +1,58 @@
+{
+  "action": "opened",
+  "number": 12,
+  "pull_request": {
+    "number": 12,
+    "state": "open",
+    "draft": false,
+    "title": "本の一覧をキャッシュする",
+    "body": "fetchBooks にキャッシュを入れました。",
+    "user": {
+      "login": "alice",
+      "id": 101,
+      "type": "User"
+    },
+    "labels": [],
+    "head": {
+      "sha": "abc1234def5678abc1234def5678abc1234def56",
+      "ref": "feat/cache",
+      "repo": {
+        "full_name": "alice/sample",
+        "owner": {
+          "login": "alice",
+          "type": "User"
+        }
+      }
+    },
+    "base": {
+      "sha": "0000000000000000000000000000000000000000",
+      "ref": "main",
+      "repo": {
+        "full_name": "alice/sample",
+        "owner": {
+          "login": "alice",
+          "type": "User"
+        }
+      }
+    },
+    "html_url": "https://github.com/alice/sample/pull/12"
+  },
+  "repository": {
+    "id": 1,
+    "name": "sample",
+    "full_name": "alice/sample",
+    "private": false,
+    "owner": {
+      "login": "alice",
+      "id": 101,
+      "type": "User"
+    },
+    "html_url": "https://github.com/alice/sample",
+    "default_branch": "main"
+  },
+  "sender": {
+    "login": "alice",
+    "id": 101,
+    "type": "User"
+  }
+}

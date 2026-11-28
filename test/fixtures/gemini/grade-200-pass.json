@@ -1,0 +1,22 @@
+{
+  "candidates": [
+    {
+      "content": {
+        "parts": [
+          {
+            "text": "{\"points\":[{\"id\":\"p1\",\"covered\":true},{\"id\":\"p2\",\"covered\":true},{\"id\":\"p3\",\"covered\":false}],\"missingKinds\":[]}"
+          }
+        ],
+        "role": "model"
+      },
+      "finishReason": "STOP",
+      "index": 0
+    }
+  ],
+  "usageMetadata": {
+    "promptTokenCount": 1200,
+    "candidatesTokenCount": 800,
+    "totalTokenCount": 2000
+  },
+  "modelVersion": "gemini-4-hydrogen"
+}
