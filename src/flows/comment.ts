@@ -161,14 +161,18 @@ export async function runCommentFlow(ctx: FlowContext, event: IssueCommentEvent)
       if (ctx.ab.matchFreeAnswer(body, pub).kind === "not_answer") return ignore("not_answer");
     }
 
-    // 2.3-7 合格済み
+    const run = new AnswerRun(ctx, pull, header, quiz, pub, state, comments, guard, targetUrl);
+
+    // 2.3-7 合格済み: 採点しない。権限の無い人の編集・本文の変更の書き戻し（2.3-3 a）だけは行う
     if (state.passed) {
+      if (route === "card" && eventCard !== null) {
+        await run.readCards({ card: eventCard, event, senderOk });
+        if (await run.stillCurrent()) await run.writeOverridesOnly();
+      }
       await port.setStatus(quiz.headSha, { state: "success", reason: "passed" }, targetUrl);
       logger.info("合格済みなので採点しません", { pr });
       return ignore("already_passed");
     }
-
-    const run = new AnswerRun(ctx, pull, header, quiz, pub, state, comments, guard, targetUrl);
 
     // 2.3-6 答えをそろえる
     let sheet: AnswerSheet;
@@ -362,6 +366,25 @@ class AnswerRun {
   ): Promise<{ states: Map<number, ChoiceCardState>; extraProblems: Array<{ n: number; code: CardProblemCode }> }> {
     const states = new Map<number, ChoiceCardState>();
     const extraProblems: Array<{ n: number; code: CardProblemCode }> = [];
+
+    // 記述カードの編集（権限の無い人、またはチェック欄の無いカードの本文の変更）→ 正規の本文に戻す。
+    // 記述の答えはコメントから拾うので、この問を未回答にはしない
+    if (ev !== null && ev.card.kind === "free") {
+      const ref = this.cards.get(ev.card.n);
+      if (ref !== undefined) {
+        const canonicalBlank = this.blank(this.canonical(ev.card.n, ""));
+        if (!ev.senderOk || this.ctx.ab.classifyCardEdit(canonicalBlank, this.blank(ref.comment.body)) !== "no_change") {
+          const inner = resultSectionOf(ref.comment.body) ?? this.ctx.ab.renderCardResult({ kind: "unanswered" });
+          const restored = this.canonical(ev.card.n, inner);
+          if (restored !== ref.comment.body) {
+            this.guard.card(restored, inner, [], `card ${ev.card.n}`);
+            await this.ctx.port.updateComment(ref.comment.id, restored);
+            this.ctx.logger.info("記述カードを正規の本文に戻しました", { n: ev.card.n });
+          }
+        }
+      }
+    }
+
     for (const q of this.pub.questions) {
       if (q.kind !== "choice") continue;
       const ref = this.cards.get(q.n);

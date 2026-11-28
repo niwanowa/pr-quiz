@@ -197,6 +197,8 @@ export async function handleFailure(ctx: FlowContext, err: unknown, scope: Failu
 }
 
 async function safeStatus(ctx: FlowContext, sha: string, reason: "rate_limited" | "error", target: string): Promise<void> {
+  // PR を読む前に失敗した（head SHA が分からない）ときは Status を付けない（success にもならない）
+  if (!/^[0-9a-f]{40}$/i.test(sha)) return;
   try {
     await ctx.port.setStatus(sha, { state: "pending", reason }, target);
   } catch (e) {
