@@ -43,7 +43,6 @@ import type { ChoicePublicQuestion } from "./ab-contract.js";
 import {
   commentUrl,
   errName,
-  FALLBACK_RE,
   handleFailure,
   missingLlm,
   normalizeNewlines,
@@ -98,12 +97,14 @@ export async function runCommentFlow(ctx: FlowContext, event: IssueCommentEvent)
   if (isBotComment) {
     if (event.action !== "edited") return ignore("bot_comment_created");
     const lead = leadMarker(ecBody);
+    // 編集でカードの先頭マーカーが消された・書き換えられたときは、編集前の本文で判定する（あとで正規の本文に戻す）
+    const fromLead = leadMarker(event.changes?.body?.from ?? "");
     // ヘッダー・無効化済みカード・ボットの別コメント → 何もしない
-    if (lead === null || lead.kind !== "card") return ignore("not_card");
+    if (lead?.kind !== "card" && fromLead?.kind !== "card") return ignore("not_card");
     route = "card";
   } else {
     if (isBotActor(ecUser)) return ignore("bot_comment");
-    route = FALLBACK_RE.test(ecBody) ? "fallback" : "free";
+    route = ctx.ab.isFallbackAnswer(ecBody) ? "fallback" : "free";
   }
 
   let sha = "";
@@ -140,9 +141,19 @@ export async function runCommentFlow(ctx: FlowContext, event: IssueCommentEvent)
     targetUrl = commentUrl(ctx, pr, header.comment);
 
     let eventCard: CardRef | null = null;
+    let adoptCard = false;
     if (route === "card") {
       const current = comments.find((c) => c.id === ec.id);
       eventCard = current === undefined ? null : readCard(current);
+      const from = event.changes?.body?.from;
+      if (eventCard === null && current !== undefined && from !== undefined) {
+        // マーカーが消された・壊されたカード: 編集前の本文からどのカードかを決め、今の本文は改ざんとして扱う
+        const before = readCard({ ...current, body: from });
+        if (before !== null) {
+          eventCard = { ...before, comment: current };
+          adoptCard = true;
+        }
+      }
       if (eventCard === null || eventCard.quizId !== header.quizId || eventCard.sha.toLowerCase() !== sha.toLowerCase()) {
         return ignore("other_quiz_card");
       }
@@ -162,12 +173,18 @@ export async function runCommentFlow(ctx: FlowContext, event: IssueCommentEvent)
     }
 
     const run = new AnswerRun(ctx, pull, header, quiz, pub, state, comments, guard, targetUrl);
+    if (adoptCard && eventCard !== null) run.adoptCard(eventCard);
 
     // 2.3-7 合格済み: 採点しない。権限の無い人の編集・本文の変更の書き戻し（2.3-3 a）だけは行う
     if (state.passed) {
       if (route === "card" && eventCard !== null) {
         await run.readCards({ card: eventCard, event, senderOk });
-        if (await run.stillCurrent()) await run.writeOverridesOnly();
+        if (await run.stillCurrent()) {
+          await run.flushFreeRestore();
+          await run.writeOverridesOnly();
+          // 正当なチェックの付け替え: その問の結果欄を「合格済み」にする（2.4 / 3.6.2）
+          await run.writeLockedIfUntouched(eventCard.n);
+        }
       }
       await port.setStatus(quiz.headSha, { state: "success", reason: "passed" }, targetUrl);
       logger.info("合格済みなので採点しません", { pr });
@@ -207,6 +224,7 @@ export async function runCommentFlow(ctx: FlowContext, event: IssueCommentEvent)
 
     // 2.10 書く前に、まだ今の head SHA の有効なクイズか確かめる
     if (!(await run.stillCurrent())) return ignore("stale");
+    await run.flushFreeRestore();
 
     // 2.3-8 / 9 そろっていない
     if (!sheet.complete) {
@@ -317,6 +335,8 @@ class AnswerRun {
   private readonly plans = new Map<number, CardPlan>();
   private readonly cards: Map<number, CardRef>;
   private readonly links = new Map<number, string>();
+  /** 記述カードを正規の本文に戻す書き込み（stillCurrent のあとで書く） */
+  private freeRestore: { id: number; body: string; n: number } | null = null;
 
   constructor(
     private readonly ctx: FlowContext,
@@ -331,6 +351,18 @@ class AnswerRun {
   ) {
     this.cards = findCards(comments, quiz.quizId);
     for (const [n, c] of this.cards) this.links.set(n, commentUrl(ctx, pull.number, c.comment));
+  }
+
+  /** マーカーが壊されたカードを、この run のカードとして扱う */
+  adoptCard(ref: CardRef): void {
+    this.cards.set(ref.n, ref);
+    this.links.set(ref.n, commentUrl(this.ctx, this.pull.number, ref.comment));
+  }
+
+  /** 今の state で、その問の結果欄に出ていてよいヒントの段階（外した回数から） */
+  private shownHintLevel(n: number): 1 | 2 | null {
+    const f = this.state.fails[n] ?? 0;
+    return f >= 2 ? 2 : f === 1 ? 1 : null;
   }
 
   /** 正規の本文のカード（チェックなし） */
@@ -372,14 +404,21 @@ class AnswerRun {
     if (ev !== null && ev.card.kind === "free") {
       const ref = this.cards.get(ev.card.n);
       if (ref !== undefined) {
-        const canonicalBlank = this.blank(this.canonical(ev.card.n, ""));
+        const n = ev.card.n;
+        const canonicalBlank = this.blank(this.canonical(n, ""));
         if (!ev.senderOk || this.ctx.ab.classifyCardEdit(canonicalBlank, this.blank(ref.comment.body)) !== "no_change") {
-          const inner = resultSectionOf(ref.comment.body) ?? this.ctx.ab.renderCardResult({ kind: "unanswered" });
-          const restored = this.canonical(ev.card.n, inner);
+          // 結果欄は、編集前の本文が正規の形ならそこから取る（結果欄だけを書き換えられた場合も戻すため）
+          const from = ev.event.changes?.body?.from;
+          const fromOk = from !== undefined && this.ctx.ab.classifyCardEdit(canonicalBlank, this.blank(from)) === "no_change";
+          const inner =
+            (fromOk ? resultSectionOf(from) : null) ??
+            resultSectionOf(ref.comment.body) ??
+            this.ctx.ab.renderCardResult({ kind: "unanswered" }, { n });
+          const restored = this.canonical(n, inner);
           if (restored !== ref.comment.body) {
-            this.guard.card(restored, inner, [], `card ${ev.card.n}`);
-            await this.ctx.port.updateComment(ref.comment.id, restored);
-            this.ctx.logger.info("記述カードを正規の本文に戻しました", { n: ev.card.n });
+            // 出ていてよいヒント（外した回数の段階まで）を許して検査する。書くのは stillCurrent のあと
+            this.guard.card(restored, inner, allowedHintsFor(n, this.shownHintLevel(n)), `card ${n}`);
+            this.freeRestore = { id: ref.comment.id, body: restored, n };
           }
         }
       }
@@ -446,7 +485,7 @@ class AnswerRun {
     const out: FreeAnswerCandidate[] = [];
     for (const c of this.comments) {
       if (isTrustedBot(c) || c.userType === "Bot") continue;
-      if (FALLBACK_RE.test(c.body)) continue;
+      if (this.ctx.ab.isFallbackAnswer(c.body)) continue;
       if (Date.parse(c.createdAt) < headerAt) continue;
       const ok = await isAuthorizedResponder(
         { login: c.userLogin, type: c.userType },
@@ -458,6 +497,24 @@ class AnswerRun {
       if (ok) out.push({ commentId: c.id, createdAt: c.createdAt, body: c.body });
     }
     return out;
+  }
+
+  /** 記述カードを正規の本文に戻す（readCards で決めたもの。stillCurrent のあとで呼ぶ） */
+  async flushFreeRestore(): Promise<void> {
+    if (this.freeRestore === null) return;
+    const r = this.freeRestore;
+    this.freeRestore = null;
+    await this.ctx.port.updateComment(r.id, r.body);
+    this.ctx.logger.info("記述カードを正規の本文に戻しました", { n: r.n });
+  }
+
+  /** 合格後の正当なチェックの付け替え: 書き戻し・正規化の対象でなければ、その問の結果欄を「合格済み」にする */
+  async writeLockedIfUntouched(n: number): Promise<void> {
+    const plan = this.plans.get(n);
+    if (plan === undefined || plan.problem !== null) return;
+    const views = new Map<number, CardResultView>([[n, { kind: "locked" }]]);
+    this.precheckResults(views);
+    await this.writeCards(views);
   }
 
   async stillCurrent(): Promise<boolean> {
@@ -522,9 +579,17 @@ class AnswerRun {
       const v = outcome.cards.get(q.n);
       progress.set(q.n, v === undefined ? "answered" : progressOf(v));
     }
-    this.precheckResults(outcome.cards);
+    // すでに採点結果（**結果**）が出ているカードは書き換えない。
+    // freeCache は合否しか持たないので、作り直すと記述の「足りない観点」が「そのほか」に変わってしまうため
+    const views = new Map<number, CardResultView>();
+    for (const [n, v] of outcome.cards) {
+      const inner = this.cards.get(n) === undefined ? null : resultSectionOf(this.cards.get(n)!.comment.body);
+      if (inner !== null && inner.includes("**結果**")) continue;
+      views.set(n, v);
+    }
+    this.precheckResults(views);
     await this.writeHeader(progress, notices, this.state);
-    await this.writeCards(outcome.cards);
+    await this.writeCards(views);
     return true;
   }
 
@@ -546,7 +611,7 @@ class AnswerRun {
   /** 書く前に、結果欄の中身を全部漏えいチェックする（途中で止まって半端に書かないため） */
   precheckResults(views: Map<number, CardResultView>): void {
     for (const [n, v] of views) {
-      const inner = this.ctx.ab.renderCardResult(v);
+      const inner = this.ctx.ab.renderCardResult(v, { n });
       this.guard.card(this.canonical(n, inner), inner, allowedHintsFor(n, v.kind === "fail" ? v.hintLevel : null), `card ${n}`);
     }
   }
@@ -577,7 +642,7 @@ class AnswerRun {
       const view = views.get(q.n);
       const ref = this.cards.get(q.n);
       if (view === undefined || ref === undefined) continue;
-      const inner = this.ctx.ab.renderCardResult(view);
+      const inner = this.ctx.ab.renderCardResult(view, { n: q.n });
       const plan = this.plans.get(q.n);
       let current: string;
       let next: string;

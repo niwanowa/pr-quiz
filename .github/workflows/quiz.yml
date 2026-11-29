@@ -119,10 +119,11 @@ jobs:
       (
         (github.event.action == 'edited' &&
          github.event.comment.user.login == 'github-actions[bot]' &&
-         contains(github.event.comment.body, '<!-- pr-quiz:card '))
+         (contains(github.event.comment.body, '<!-- pr-quiz:card ') ||
+          contains(github.event.changes.body.from, '<!-- pr-quiz:card ')))
         ||
         (github.event.comment.user.type != 'Bot' &&
-         (contains(github.event.comment.body, '## 回答') ||
+         (contains(github.event.comment.body, '回答') ||
           contains(github.event.comment.body, '問')))
       )
     runs-on: ubuntu-latest

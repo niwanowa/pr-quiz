@@ -4297,6 +4297,12 @@ var Octokit2 = Octokit.plugin(requestLog, legacyRestEndpointMethods, paginateRes
   }
 );
 
+// src/github/omitted.ts
+var PREFIX = "pr-quiz-patch-omitted ";
+function omittedPatchLine(path, additions, deletions) {
+  return `${PREFIX}${JSON.stringify(path)} additions=${additions} deletions=${deletions}`;
+}
+
 // src/github/status.ts
 var DESCRIPTION_MAX = 140;
 var PENDING = {
@@ -4321,12 +4327,12 @@ function clip(s) {
 function statusPayload(update) {
   if (update.state === "success") {
     const reason2 = update.reason;
-    if (!(reason2 in SUCCESS)) throw new Error("invalid success reason");
+    if (!Object.hasOwn(SUCCESS, reason2)) throw new Error("invalid success reason");
     return { state: "success", description: clip(SUCCESS[reason2](update.actor)) };
   }
   const reason = update.reason;
+  if (!Object.hasOwn(PENDING, reason)) throw new Error("invalid pending reason");
   const fn = PENDING[reason];
-  if (fn === void 0) throw new Error("invalid pending reason");
   return { state: "pending", description: clip(fn(update.questionCount)) };
 }
 
@@ -4401,7 +4407,11 @@ var OctokitGitHub = class {
       out.push(`diff --git a/${from} b/${to}`);
       out.push(f.status === "added" ? "--- /dev/null" : `--- a/${from}`);
       out.push(f.status === "removed" ? "+++ /dev/null" : `+++ b/${to}`);
-      if (f.patch !== void 0 && f.patch !== "") out.push(f.patch);
+      if (f.patch !== void 0 && f.patch !== "") {
+        out.push(f.patch);
+      } else if ((f.additions ?? 0) + (f.deletions ?? 0) > 0 || (f.changes ?? 0) > 0) {
+        out.push(omittedPatchLine(to, f.additions ?? 0, f.deletions ?? 0));
+      }
     }
     return out.join("\n") + "\n";
   }
@@ -4425,12 +4435,8 @@ var OctokitGitHub = class {
         nodeId = this.nodeIds.get(commentId);
       }
       if (nodeId === void 0) return null;
-      const res = await this.octokit.graphql(
-        "query($id: ID!) { node(id: $id) { ... on IssueComment { editor { login } } } }",
-        { id: nodeId }
-      );
-      const login = res.node?.editor?.login;
-      return typeof login === "string" && login !== "" ? login : null;
+      const res = await this.octokit.graphql("query($id: ID!) { node(id: $id) { ... on IssueComment { editor { __typename login } } } }", { id: nodeId });
+      return normalizeEditorLogin(res.node?.editor ?? null);
     } catch (err) {
       this.opts.logger?.warn("\u6700\u5F8C\u306E\u7DE8\u96C6\u8005\u3092\u53D6\u5F97\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F", { status: httpStatus(err) });
       return null;
@@ -4524,6 +4530,12 @@ function toPullInfo(p) {
     headRef: p.head.ref
   };
 }
+function normalizeEditorLogin(editor) {
+  const login = editor?.login;
+  if (typeof login !== "string" || login === "") return null;
+  if (editor?.__typename === "Bot" && !/\[bot\]$/i.test(login)) return `${login}[bot]`;
+  return login;
+}
 
 // src/log.ts
 var defaultWrite = (line) => {
@@ -4560,7 +4572,7 @@ var ActionsLogger = class {
     const v = value.trim();
     if (v.length < 4) return;
     this.redactions.push(v);
-    this.write(`::add-mask::${escapeCommandData(v)}`);
+    this.write(`::add-mask::${v.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A")}`);
   }
   info(msg, fields) {
     this.write(this.safePlain(`${msg}${formatFields(fields)}`));

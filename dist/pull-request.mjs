@@ -1879,6 +1879,26 @@ var LeakError = class extends PrQuizError {
   }
 };
 
+// src/github/omitted.ts
+var PREFIX = "pr-quiz-patch-omitted ";
+function omittedPatchLine(path, additions, deletions) {
+  return `${PREFIX}${JSON.stringify(path)} additions=${additions} deletions=${deletions}`;
+}
+function omittedPatchPaths(raw) {
+  const out = [];
+  for (const line of raw.replace(/\r\n/g, "\n").split("\n")) {
+    if (!line.startsWith(PREFIX)) continue;
+    const m = /^"(?:[^"\\]|\\.)*"/.exec(line.slice(PREFIX.length));
+    if (m === null) continue;
+    try {
+      const p = JSON.parse(m[0]);
+      if (typeof p === "string" && p !== "") out.push(p);
+    } catch {
+    }
+  }
+  return out;
+}
+
 // src/github/markers.ts
 var BOT_LOGIN = "github-actions[bot]";
 var KINDS = /* @__PURE__ */ new Set([
@@ -2636,6 +2656,14 @@ async function runPullRequestFlow(ctx, event) {
     const raw = await port.getDiff(pr);
     const prepared = ctx.ab.prepareDiff(raw, config);
     comments = await port.listComments(pr);
+    const omitted = new Set(omittedPatchPaths(raw));
+    const omittedKept = prepared.files.filter((f) => omitted.has(f));
+    if (omittedKept.length > 0) {
+      logger.warn("\u5DEE\u5206\u304C\u5927\u304D\u3059\u304E\u3066\u4E00\u90E8\u306E\u30D5\u30A1\u30A4\u30EB\u306E\u5185\u5BB9\u3092\u53D6\u5F97\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F", { pr, files: omittedKept.length });
+      if (!prepared.meaningful) {
+        throw new PrQuizError("internal", "diff unavailable: patch omitted for large files");
+      }
+    }
     if (!prepared.meaningful) {
       await supersedeOld(ctx, pr, comments, sha, null);
       await port.setStatus(sha, { state: "success", reason: "no_meaningful_change" }, ctx.runUrl);
@@ -3139,18 +3167,19 @@ function extractJson(json) {
     throw new LlmError(`gemini: prompt blocked (${String(r.promptFeedback.blockReason)})`, { httpStatus: 200 });
   }
   const cand = r.candidates?.[0];
-  if (cand === void 0) throw new LlmError("gemini: no candidates", { httpStatus: 200 });
+  if (cand === void 0) throw new LlmError("gemini: no candidates");
   const finish2 = cand.finishReason;
+  if (finish2 === "MAX_TOKENS") throw new LlmError("gemini: finishReason MAX_TOKENS");
   if (finish2 !== void 0 && finish2 !== "STOP") {
     throw new LlmError(`gemini: finishReason ${String(finish2)}`, { httpStatus: 200 });
   }
   const parts = cand.content?.parts ?? [];
   const text = parts.filter((p) => p.thought !== true && typeof p.text === "string").map((p) => p.text).join("");
-  if (text.trim() === "") throw new LlmError("gemini: empty output", { httpStatus: 200 });
+  if (text.trim() === "") throw new LlmError("gemini: empty output");
   try {
     return JSON.parse(stripFence(text));
   } catch {
-    throw new LlmError("gemini: output is not valid JSON", { httpStatus: 200 });
+    throw new LlmError("gemini: output is not valid JSON");
   }
 }
 function stripFence(s) {
@@ -7235,12 +7264,12 @@ function clip(s) {
 function statusPayload(update) {
   if (update.state === "success") {
     const reason2 = update.reason;
-    if (!(reason2 in SUCCESS)) throw new Error("invalid success reason");
+    if (!Object.hasOwn(SUCCESS, reason2)) throw new Error("invalid success reason");
     return { state: "success", description: clip(SUCCESS[reason2](update.actor)) };
   }
   const reason = update.reason;
+  if (!Object.hasOwn(PENDING, reason)) throw new Error("invalid pending reason");
   const fn = PENDING[reason];
-  if (fn === void 0) throw new Error("invalid pending reason");
   return { state: "pending", description: clip(fn(update.questionCount)) };
 }
 
@@ -7315,7 +7344,11 @@ var OctokitGitHub = class {
       out.push(`diff --git a/${from} b/${to}`);
       out.push(f.status === "added" ? "--- /dev/null" : `--- a/${from}`);
       out.push(f.status === "removed" ? "+++ /dev/null" : `+++ b/${to}`);
-      if (f.patch !== void 0 && f.patch !== "") out.push(f.patch);
+      if (f.patch !== void 0 && f.patch !== "") {
+        out.push(f.patch);
+      } else if ((f.additions ?? 0) + (f.deletions ?? 0) > 0 || (f.changes ?? 0) > 0) {
+        out.push(omittedPatchLine(to, f.additions ?? 0, f.deletions ?? 0));
+      }
     }
     return out.join("\n") + "\n";
   }
@@ -7339,12 +7372,8 @@ var OctokitGitHub = class {
         nodeId = this.nodeIds.get(commentId);
       }
       if (nodeId === void 0) return null;
-      const res = await this.octokit.graphql(
-        "query($id: ID!) { node(id: $id) { ... on IssueComment { editor { login } } } }",
-        { id: nodeId }
-      );
-      const login = res.node?.editor?.login;
-      return typeof login === "string" && login !== "" ? login : null;
+      const res = await this.octokit.graphql("query($id: ID!) { node(id: $id) { ... on IssueComment { editor { __typename login } } } }", { id: nodeId });
+      return normalizeEditorLogin(res.node?.editor ?? null);
     } catch (err) {
       this.opts.logger?.warn("\u6700\u5F8C\u306E\u7DE8\u96C6\u8005\u3092\u53D6\u5F97\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F", { status: httpStatus(err) });
       return null;
@@ -7438,6 +7467,12 @@ function toPullInfo(p) {
     headRef: p.head.ref
   };
 }
+function normalizeEditorLogin(editor) {
+  const login = editor?.login;
+  if (typeof login !== "string" || login === "") return null;
+  if (editor?.__typename === "Bot" && !/\[bot\]$/i.test(login)) return `${login}[bot]`;
+  return login;
+}
 
 // src/log.ts
 var defaultWrite = (line) => {
@@ -7474,7 +7509,7 @@ var ActionsLogger = class {
     const v = value.trim();
     if (v.length < 4) return;
     this.redactions.push(v);
-    this.write(`::add-mask::${escapeCommandData(v)}`);
+    this.write(`::add-mask::${v.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A")}`);
   }
   info(msg, fields) {
     this.write(this.safePlain(`${msg}${formatFields(fields)}`));
@@ -7534,7 +7569,7 @@ function ownerOf(payload) {
   const login = repo?.owner?.login;
   const type = repo?.owner?.type;
   if (typeof login !== "string" || login === "") throw new Error("repository.owner.login is missing");
-  return { login, type: type === "Organization" ? "Organization" : "User" };
+  return { login, type: type === "User" ? "User" : "Organization" };
 }
 function makeIO(env, logger) {
   return {
@@ -7840,55 +7875,55 @@ function buildGeneratePrompt(input, config, opts = {}) {
 
 // src/questions/schema.ts
 var GENERATE_JSON_SCHEMA = Object.freeze({
-  type: "OBJECT",
+  type: "object",
   properties: {
     questions: {
-      type: "ARRAY",
+      type: "array",
       description: "\u30AF\u30A4\u30BA\u306E\u554F\u3044\u3002\u8A18\u8FF0\uFF08free\uFF09\u306F\u6700\u5F8C\u306B\u7F6E\u304F",
       items: {
-        type: "OBJECT",
+        type: "object",
         properties: {
           kind: {
-            type: "STRING",
+            type: "string",
             enum: ["choice", "free"],
             description: "choice = 4\u629E\u3001free = \u8A18\u8FF0"
           },
-          prompt: { type: "STRING", description: "\u554F\u984C\u6587\uFF08\u65E5\u672C\u8A9E\uFF09" },
+          prompt: { type: "string", description: "\u554F\u984C\u6587\uFF08\u65E5\u672C\u8A9E\uFF09" },
           choices: {
-            type: "ARRAY",
+            type: "array",
             description: "kind \u304C choice \u306E\u3068\u304D\u3060\u3051\u3002\u3061\u3087\u3046\u30694\u3064\u3001correct \u304C true \u306F\u3061\u3087\u3046\u30691\u3064",
             items: {
-              type: "OBJECT",
+              type: "object",
               properties: {
-                text: { type: "STRING", description: "\u9078\u629E\u80A2\u306E\u6587\uFF081\u884C\uFF09" },
-                correct: { type: "BOOLEAN", description: "\u6B63\u89E3\u306A\u3089 true" }
+                text: { type: "string", description: "\u9078\u629E\u80A2\u306E\u6587\uFF081\u884C\uFF09" },
+                correct: { type: "boolean", description: "\u6B63\u89E3\u306A\u3089 true" }
               },
               required: ["text", "correct"]
             }
           },
           rubric: {
-            type: "ARRAY",
+            type: "array",
             description: "kind \u304C free \u306E\u3068\u304D\u3060\u3051\u30022\u301C4\u70B9\u3002\u5B8C\u7B54\u304C\u62BC\u3055\u3048\u308B\u70B9\u3092\u5148\u306B\u66F8\u304D\u3001required \u3092 true \u306B\u3059\u308B",
             items: {
-              type: "OBJECT",
+              type: "object",
               properties: {
-                id: { type: "STRING", description: "p1, p2, ..." },
-                text: { type: "STRING", description: "\u8981\u70B9\u306E\u6587" },
-                required: { type: "BOOLEAN", description: "\u5408\u683C\u306B\u5FC5\u9808\u306A\u3089 true" }
+                id: { type: "string", description: "p1, p2, ..." },
+                text: { type: "string", description: "\u8981\u70B9\u306E\u6587" },
+                required: { type: "boolean", description: "\u5408\u683C\u306B\u5FC5\u9808\u306A\u3089 true" }
               },
               required: ["id", "text", "required"]
             }
           },
           lookAt: {
-            type: "ARRAY",
+            type: "array",
             description: "\u898B\u308B\u5834\u6240\u3002\u5DEE\u5206\u306B\u51FA\u3066\u304F\u308B\u30D5\u30A1\u30A4\u30EB\u30D1\u30B9\u3060\u3051\u30921\u301C3\u4EF6",
-            items: { type: "STRING" }
+            items: { type: "string" }
           },
           hints: {
-            type: "OBJECT",
+            type: "object",
             properties: {
-              weak: { type: "STRING", description: "\u5F31\u3044\u30D2\u30F3\u30C8\uFF08\u898B\u308B\u30D5\u30A1\u30A4\u30EB\u3084\u8003\u3048\u308B\u89B3\u70B9\uFF09" },
-              stronger: { type: "STRING", description: "\u3084\u3084\u5F37\u3044\u30D2\u30F3\u30C8\uFF08\u95A2\u6570\u540D\u3084\u5177\u4F53\u7684\u306A\u5834\u9762\uFF09" }
+              weak: { type: "string", description: "\u5F31\u3044\u30D2\u30F3\u30C8\uFF08\u898B\u308B\u30D5\u30A1\u30A4\u30EB\u3084\u8003\u3048\u308B\u89B3\u70B9\uFF09" },
+              stronger: { type: "string", description: "\u3084\u3084\u5F37\u3044\u30D2\u30F3\u30C8\uFF08\u95A2\u6570\u540D\u3084\u5177\u4F53\u7684\u306A\u5834\u9762\uFF09" }
             },
             required: ["weak", "stronger"]
           }
@@ -8908,12 +8943,12 @@ function renderCardResult(view, opts = {}) {
         `**\u7D50\u679C**: \u307E\u3060\u6B63\u89E3\u3067\u306F\u3042\u308A\u307E\u305B\u3093\uFF08${view.attempt}\u56DE\u76EE\u306E\u63A1\u70B9\uFF09${fallbackNote(view.viaFallbackCommentId)}`,
         ""
       ];
-      if (view.lookAt.length > 0) lines.push(`- \u898B\u308B\u5834\u6240: ${view.lookAt.map((p) => code(oneLine(p))).join("\u3001")}`);
+      if (view.lookAt.length > 0) lines.push(`- \u898B\u308B\u5834\u6240: ${view.lookAt.map((p) => code(sanitizeChoiceText(p))).join("\u3001")}`);
       if (view.questionKind === "free" && view.missingKinds.length > 0) {
         const labels = [...new Set(view.missingKinds)].map((k) => MISSING_KIND_LABELS[k]).filter((x) => x !== void 0);
         if (labels.length > 0) lines.push(`- \u8DB3\u308A\u306A\u3044\u89B3\u70B9: ${labels.join("\u3001")}`);
       }
-      lines.push(`- ${HINT_LABEL[view.hintLevel]}: ${oneLine(view.hint)}`);
+      lines.push(`- ${HINT_LABEL[view.hintLevel]}: ${sanitizeChoiceText(view.hint)}`);
       lines.push("");
       if (view.viaFallbackCommentId !== void 0) {
         lines.push("`## \u56DE\u7B54` \u306E\u30B3\u30E1\u30F3\u30C8\u3067\u5168\u554F\u3092\u3082\u3046\u4E00\u5EA6\u66F8\u304F\u304B\u3001\u30AB\u30FC\u30C9\u3067\u7B54\u3048\u76F4\u3057\u3066\u304F\u3060\u3055\u3044\u3002");
@@ -8992,6 +9027,7 @@ var abDeps = {
   renderHeaderIntro,
   renderFallbackDetails,
   renderCardQuestion,
+  isFallbackAnswer,
   parseAnswerComment,
   parseChoiceCard,
   classifyCardEdit,

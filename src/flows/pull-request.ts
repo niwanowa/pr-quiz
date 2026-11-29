@@ -4,7 +4,8 @@
 import { toPublicQuiz } from "../shared/public.js";
 import type { IssueComment, PullInfo } from "../shared/ports.js";
 import type { ProgressValue, PublicQuiz, SecretQuiz } from "../shared/types.js";
-import { StoreError } from "../shared/errors.js";
+import { PrQuizError, StoreError } from "../shared/errors.js";
+import { omittedPatchPaths } from "../github/omitted.js";
 import { buildCardBody, buildHeaderBody, HEADER_MAX_CHARS, resultSectionOf } from "../github/cards.js";
 import {
   forkSummary,
@@ -132,6 +133,16 @@ export async function runPullRequestFlow(ctx: FlowContext, event: PullRequestEve
     const raw = await port.getDiff(pr);
     const prepared = ctx.ab.prepareDiff(raw, config);
     comments = await port.listComments(pr);
+
+    // patch が省略されたファイル（大きすぎる差分）が出題の対象に残っているなら、「変更なし」にしない（fail-open 防止）
+    const omitted = new Set(omittedPatchPaths(raw));
+    const omittedKept = prepared.files.filter((f) => omitted.has(f));
+    if (omittedKept.length > 0) {
+      logger.warn("差分が大きすぎて一部のファイルの内容を取得できませんでした", { pr, files: omittedKept.length });
+      if (!prepared.meaningful) {
+        throw new PrQuizError("internal", "diff unavailable: patch omitted for large files");
+      }
+    }
 
     if (!prepared.meaningful) {
       await supersedeOld(ctx, pr, comments, sha, null);

@@ -52,7 +52,8 @@ export class ActionsLogger implements Logger {
     if (v.length < 4) return;
     this.redactions.push(v);
     // add-mask は値そのものを出す必要がある（Actions がその行もマスクする）
-    this.write(`::add-mask::${escapeCommandData(v)}`);
+    // `::` は崩さない（崩すと元の値がマスクされない）。改行と % だけをエスケープする
+    this.write(`::add-mask::${v.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A")}`);
   }
 
   info(msg: string, fields?: LogFields): void {

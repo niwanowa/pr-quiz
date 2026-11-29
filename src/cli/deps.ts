@@ -5,7 +5,7 @@ import type { AbDeps } from "../flows/ab-contract.js";
 import { prepareDiff } from "../questions/diff.js";
 import { generateQuiz } from "../questions/generate.js";
 import { renderCardQuestion, renderFallbackDetails, renderHeaderIntro } from "../questions/render.js";
-import { parseAnswerComment } from "../grade/parse.js";
+import { isFallbackAnswer, parseAnswerComment } from "../grade/parse.js";
 import { classifyCardEdit, parseChoiceCard } from "../grade/cards.js";
 import { matchFreeAnswer, pickFreeAnswer } from "../grade/free-answer.js";
 import { answerDigest, buildAnswerSheet, digestKey, freeAnswerHash, sheetFromFallback } from "../grade/sheet.js";
@@ -25,6 +25,7 @@ export const abDeps: AbDeps = {
   renderHeaderIntro,
   renderFallbackDetails,
   renderCardQuestion,
+  isFallbackAnswer,
   parseAnswerComment,
   parseChoiceCard,
   classifyCardEdit,

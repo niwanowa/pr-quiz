@@ -206,8 +206,6 @@ async function safeStatus(ctx: FlowContext, sha: string, reason: "rate_limited" 
   }
 }
 
-/** `## 回答` で始まる本文（フォールバック）。細かい形式は B の parseAnswerComment が見る */
-export const FALLBACK_RE = /^\s*##\s*回答/u;
 
 /** 比較の前に改行をそろえ、末尾の空白を落とす（GitHub の画面で編集すると CRLF になることがあるため） */
 export function normalizeNewlines(s: string): string {

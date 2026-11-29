@@ -191,6 +191,9 @@ export function stubAb(): AbDeps {
     },
 
     // ---- B ----
+    isFallbackAnswer(body) {
+      return /^\s*##\s*回答\s*$/m.test(body.replace(/\r\n/g, "\n").split("\n").find((l) => l.trim() !== "") ?? "");
+    },
     parseAnswerComment(body, pub) {
       const lines = body.replace(/\r\n/g, "\n").split("\n");
       const head = lines.findIndex((l) => l.trim() !== "");

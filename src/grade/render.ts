@@ -1,6 +1,7 @@
 // カードの結果欄・ヘッダーの進み具合・合格・形式エラーの本文（SPEC 3.6.1 / 3.6.2 / 3.6.3 / 3.6.5）。純関数。
 // マーカー・結果欄の印・`<sub>` 行は C が付ける。採点モデルの自由文は受け取らない（MissingKind の固定文言だけ）。
 import { renderAnswerTemplate } from "../shared/template.js";
+import { sanitizeChoiceText } from "../questions/render.js";
 import type {
   CardProblemCode, CardResultView, HintLevel, ParseProblem, ProgressValue, PublicQuiz,
 } from "../shared/types.js";
@@ -77,12 +78,13 @@ export function renderCardResult(view: CardResultView, opts: { n?: number } = {}
         `**結果**: まだ正解ではありません（${view.attempt}回目の採点）${fallbackNote(view.viaFallbackCommentId)}`,
         "",
       ];
-      if (view.lookAt.length > 0) lines.push(`- 見る場所: ${view.lookAt.map((p) => code(oneLine(p))).join("、")}`);
+      if (view.lookAt.length > 0) lines.push(`- 見る場所: ${view.lookAt.map((p) => code(sanitizeChoiceText(p))).join("、")}`);
       if (view.questionKind === "free" && view.missingKinds.length > 0) {
         const labels = [...new Set(view.missingKinds)].map((k) => MISSING_KIND_LABELS[k]).filter((x) => x !== undefined);
         if (labels.length > 0) lines.push(`- 足りない観点: ${labels.join("、")}`);
       }
-      lines.push(`- ${HINT_LABEL[view.hintLevel]}: ${oneLine(view.hint)}`);
+      // モデルが作った文なので、HTML コメント（結果欄の印の偽物）とチェックボックスを無害化して1行にする
+      lines.push(`- ${HINT_LABEL[view.hintLevel]}: ${sanitizeChoiceText(view.hint)}`);
       lines.push("");
       if (view.viaFallbackCommentId !== undefined) {
         lines.push("`## 回答` のコメントで全問をもう一度書くか、カードで答え直してください。");

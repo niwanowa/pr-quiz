@@ -52,6 +52,8 @@ export interface QuestionsDeps {
 
 /** B: src/grade/* */
 export interface GradeDeps {
+  /** 本文が `## 回答` で始まるか（経路の振り分けと、記述の候補から外す判定に使う） */
+  isFallbackAnswer(body: string): boolean;
   parseAnswerComment(body: string, pub: PublicQuiz): ParseResult | null;
   parseChoiceCard(body: string, q: ChoicePublicQuestion): ChoiceCardState;
   classifyCardEdit(from: string, to: string): CardEditKind;
@@ -70,7 +72,7 @@ export interface GradeDeps {
   gradeAnswers(quiz: SecretQuiz, sheet: AnswerSheet, state: QuizState, llm: LlmClient): Promise<GradeResult>;
   applyGrade(quiz: SecretQuiz, sheet: AnswerSheet, state: QuizState, grade: GradeResult): GradeOutcome;
   hintLevelFor(n: number, state: QuizState): HintLevel;
-  renderCardResult(view: CardResultView): string;
+  renderCardResult(view: CardResultView, opts?: { n?: number }): string;
   renderProgress(
     pub: PublicQuiz,
     progress: Map<number, ProgressValue>,

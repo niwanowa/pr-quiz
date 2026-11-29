@@ -36,11 +36,11 @@ export function statusPayload(update: StatusUpdate): StatusPayload {
   if (update.state === "success") {
     const reason: SuccessReason = update.reason;
     // 実行時にも3つ以外を拒む（型を外から崩されたときの防御）
-    if (!(reason in SUCCESS)) throw new Error("invalid success reason");
+    if (!Object.hasOwn(SUCCESS, reason)) throw new Error("invalid success reason");
     return { state: "success", description: clip(SUCCESS[reason](update.actor)) };
   }
   const reason: PendingReason = update.reason;
+  if (!Object.hasOwn(PENDING, reason)) throw new Error("invalid pending reason");
   const fn = PENDING[reason];
-  if (fn === undefined) throw new Error("invalid pending reason");
   return { state: "pending", description: clip(fn(update.questionCount)) };
 }

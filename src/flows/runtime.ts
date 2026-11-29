@@ -48,7 +48,8 @@ export function ownerOf(payload: Record<string, unknown>): RepoOwner {
   const login = repo?.owner?.login;
   const type = repo?.owner?.type;
   if (typeof login !== "string" || login === "") throw new Error("repository.owner.login is missing");
-  return { login, type: type === "Organization" ? "Organization" : "User" };
+  // User 以外（Organization や未知の型）は、API で admin 権限を確かめる側（fail-closed）に倒す
+  return { login, type: type === "User" ? "User" : "Organization" };
 }
 
 export function makeIO(env: Env, logger: ActionsLogger): ActionsIO {

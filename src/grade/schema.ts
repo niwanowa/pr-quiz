@@ -1,4 +1,4 @@
-// 記述の採点の応答スキーマ（Gemini の responseSchema 形式: type / properties / required / items / enum）。
+// 記述の採点の応答スキーマ（Gemini の generationConfig.responseJsonSchema。JSON Schema の type / properties / required / items / enum）。
 import { MISSING_KINDS } from "../shared/types.js";
 
 export const FREE_GRADE_JSON_SCHEMA: Record<string, unknown> = {

@@ -128,7 +128,10 @@ describe("再利用ワークフロー（quiz.yml）", () => {
     expect(cond).toContain("github.event.sender.type != 'Bot'");
     expect(cond).toContain("contains(github.event.comment.body, '<!-- pr-quiz:card ')");
     expect(cond).toContain("github.event.comment.user.login == 'github-actions[bot]'");
-    expect(cond).toContain("contains(github.event.comment.body, '## 回答')");
+    // `##回答` や全角の `＃＃ 回答`、フェンスごと貼ったテンプレートも通す（細かい判定は B の isFallbackAnswer）
+    expect(cond).toContain("contains(github.event.comment.body, '回答')");
+    // 編集でカードのマーカーが消された場合も、編集前の本文で拾って正規の本文に戻す
+    expect(cond).toContain("contains(github.event.changes.body.from, '<!-- pr-quiz:card ')");
     expect(cond).toContain("contains(github.event.comment.body, '問')");
   });
 

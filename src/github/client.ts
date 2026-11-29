@@ -3,6 +3,7 @@
 // - lastEditorLogin: GraphQL の IssueComment.editor（"The actor who edited the comment."）。取れなければ null（リスク19）
 // - success は StatusUpdate（SuccessReason 付き）からしか作れない（status.ts）
 import { Octokit } from "@octokit/rest";
+import { omittedPatchLine } from "./omitted.js";
 import type {
   GitHubPort,
   IssueComment,
@@ -101,7 +102,12 @@ export class OctokitGitHub implements GitHubPort {
       out.push(`diff --git a/${from} b/${to}`);
       out.push(f.status === "added" ? "--- /dev/null" : `--- a/${from}`);
       out.push(f.status === "removed" ? "+++ /dev/null" : `+++ b/${to}`);
-      if (f.patch !== undefined && f.patch !== "") out.push(f.patch);
+      if (f.patch !== undefined && f.patch !== "") {
+        out.push(f.patch);
+      } else if ((f.additions ?? 0) + (f.deletions ?? 0) > 0 || (f.changes ?? 0) > 0) {
+        // patch が省略された大きなファイル: 印を置く（変更なしに見せないため）
+        out.push(omittedPatchLine(to, f.additions ?? 0, f.deletions ?? 0));
+      }
     }
     return out.join("\n") + "\n";
   }
@@ -128,12 +134,10 @@ export class OctokitGitHub implements GitHubPort {
         nodeId = this.nodeIds.get(commentId);
       }
       if (nodeId === undefined) return null;
-      const res = await this.octokit.graphql<{ node: { editor?: { login?: string } | null } | null }>(
-        "query($id: ID!) { node(id: $id) { ... on IssueComment { editor { login } } } }",
-        { id: nodeId },
-      );
-      const login = res.node?.editor?.login;
-      return typeof login === "string" && login !== "" ? login : null;
+      const res = await this.octokit.graphql<{
+        node: { editor?: { __typename?: string; login?: string } | null } | null;
+      }>("query($id: ID!) { node(id: $id) { ... on IssueComment { editor { __typename login } } } }", { id: nodeId });
+      return normalizeEditorLogin(res.node?.editor ?? null);
     } catch (err) {
       this.opts.logger?.warn("最後の編集者を取得できませんでした", { status: httpStatus(err) });
       return null;
@@ -257,4 +261,16 @@ function toPullInfo(p: {
       .filter((l) => l !== ""),
     headRef: p.head.ref,
   };
+}
+
+/**
+ * GraphQL の editor を REST と同じ login にそろえる。
+ * GraphQL の Bot.login には "[bot]" が付かない（"github-actions"）ので、REST の "github-actions[bot]" に合わせる。
+ * そろえないと、ボット自身の結果欄の書き換えを「権限の無い人の編集」と取り違える。
+ */
+export function normalizeEditorLogin(editor: { __typename?: string; login?: string } | null): string | null {
+  const login = editor?.login;
+  if (typeof login !== "string" || login === "") return null;
+  if (editor?.__typename === "Bot" && !/\[bot\]$/i.test(login)) return `${login}[bot]`;
+  return login;
 }
