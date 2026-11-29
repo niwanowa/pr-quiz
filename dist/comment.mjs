@@ -2788,6 +2788,8 @@ var AnswerRun = class {
   links = /* @__PURE__ */ new Map();
   /** 記述カードを正規の本文に戻す書き込み（stillCurrent のあとで書く） */
   freeRestore = null;
+  /** この run のイベントで人がチェックを付け替えた選択肢カードの問番号（readCards で決める） */
+  touchedChoice = null;
   /** マーカーが壊されたカードを、この run のカードとして扱う */
   adoptCard(ref) {
     this.cards = findCards(this.comments.filter((c) => c.id !== ref.comment.id), this.quiz.quizId);
@@ -2856,6 +2858,7 @@ var AnswerRun = class {
       const canonicalBlank = this.blank(this.canonical(q.n, ""));
       let plan = { ref, override: null, problem: null };
       if (ev !== null && ev.card.n === q.n && ev.card.comment.id === ref.comment.id) {
+        this.touchedChoice = q.n;
         const from = ev.event.changes?.body?.from;
         if (!ev.senderOk) {
           const restore = from !== void 0 && this.ctx.ab.classifyCardEdit(canonicalBlank, this.blank(from)) !== "tampered" ? from : this.canonical(q.n, "");
@@ -2929,7 +2932,12 @@ var AnswerRun = class {
     const h = readHeader(await this.ctx.port.getComment(this.header.comment.id));
     return h !== null && h.quizId === this.quiz.quizId;
   }
-  /** そろっていないとき: 各カードの結果欄（未回答・回答済み・形式エラー）とヘッダーの進み具合 */
+  /**
+   * そろっていないとき: 各カードの結果欄（未回答・回答済み・形式エラー）とヘッダーの進み具合。
+   * すでに採点結果（**結果**）が出ていて、今も答えがあるカードは結果欄を書き換えない（#2）。
+   * チェックの付け替えでは一時的に0個・2個を通るので、そのたびに他の問のヒント・足りない観点・正解が消えないように。
+   * ただし、このイベントで付け替えた選択肢カード自身は、答えが前回の採点と違いうるので「回答済み」にする
+   */
   async writeProgress(sheet, notices) {
     const problems = /* @__PURE__ */ new Map();
     for (const p of sheet.problems) if (!problems.has(p.n)) problems.set(p.n, p.code);
@@ -2942,6 +2950,10 @@ var AnswerRun = class {
         views.set(q.n, sender !== void 0 ? { kind: "problem", code: code2, sender } : { kind: "problem", code: code2 });
         progress.set(q.n, "problem");
       } else if (sheet.answers.has(q.n)) {
+        if (q.n !== this.touchedChoice && this.hasGradedResult(q.n)) {
+          progress.set(q.n, "answered");
+          continue;
+        }
         views.set(q.n, { kind: "answered" });
         progress.set(q.n, "answered");
       } else {
@@ -2952,6 +2964,13 @@ var AnswerRun = class {
     this.precheckResults(views);
     await this.writeHeader(progress, notices, this.state);
     await this.writeCards(views);
+  }
+  /** そのカードの結果欄に、すでに採点結果（**結果**）が出ているか */
+  hasGradedResult(n) {
+    const ref = this.cards.get(n);
+    if (ref === void 0) return false;
+    const inner = resultSectionOf(ref.comment.body);
+    return inner !== null && inner.includes("**\u7D50\u679C**");
   }
   /**
    * 同じ答えの組をもう採点したとき、LLM を呼ばずに前回の結果欄を作り直す。
@@ -2985,8 +3004,7 @@ var AnswerRun = class {
     }
     const views = /* @__PURE__ */ new Map();
     for (const [n, v] of outcome.cards) {
-      const inner = this.cards.get(n) === void 0 ? null : resultSectionOf(this.cards.get(n).comment.body);
-      if (inner !== null && inner.includes("**\u7D50\u679C**")) continue;
+      if (this.hasGradedResult(n)) continue;
       views.set(n, v);
     }
     this.precheckResults(views);
