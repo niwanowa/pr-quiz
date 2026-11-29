@@ -1,0 +1,22 @@
+# 呼び出し側の2本目の例（SPEC 2.8 b / 5.4）。デフォルトブランチに置かないと動かない（workflow_run の仕様）。
+# - フォークからのPRで pr-quiz が動けなかったとき、PRに通知コメントを出し、pr-quiz を pending にする
+# - シークレットは渡さない。PR のコードは checkout も実行もしない
+name: pr-quiz-fork-notice
+
+on:
+  workflow_run:
+    workflows: [pr-quiz]
+    types: [completed]
+
+permissions:
+  pull-requests: write
+  issues: write
+  statuses: write
+
+jobs:
+  notice:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name != github.repository
+    uses: niwanowa/pr-quiz/.github/workflows/fork-notice.yml@v1
+    # secrets は渡さない

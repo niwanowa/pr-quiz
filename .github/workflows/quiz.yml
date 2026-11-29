@@ -1,0 +1,155 @@
+# pr-quiz の再利用ワークフロー本体（SPEC 5.4 / 12章）。
+# - 呼び出し元リポジトリ自身のシークレット（GEMINI_API_KEY / QUIZ_STORE_KEY）だけを、呼び出し側が明示的に渡す
+# - checkout するのは pr-quiz 自身のコードだけ（対象リポジトリの PR のコードは取らない・実行しない）
+# - run: にシークレットやコメント本文を直接展開しない（env で渡す）
+name: pr-quiz (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      model:
+        description: Gemini のモデル名
+        type: string
+        required: false
+        default: gemini-4-hydrogen
+      question_count:
+        description: 問題数（1〜5）
+        type: number
+        required: false
+        default: 3
+      free_text_questions:
+        description: 記述の問の数（0 か 1）
+        type: number
+        required: false
+        default: 1
+      max_diff_chars:
+        description: モデルに渡す差分の最大文字数
+        type: number
+        required: false
+        default: 60000
+      min_changed_lines:
+        description: これ未満の変更行なら出題しない
+        type: number
+        required: false
+        default: 3
+      skip_paths:
+        description: 出題の対象から外すパス（1行に1つの glob。空なら既定）
+        type: string
+        required: false
+        default: ""
+      skip_label:
+        description: オーナーが付けると通すラベル
+        type: string
+        required: false
+        default: quiz-skip
+      skip_drafts:
+        description: ドラフトPRでは出題しない
+        type: boolean
+        required: false
+        default: true
+      pr_quiz_ref:
+        description: 動かす pr-quiz の版（呼び出しの @v1 と合わせる）
+        type: string
+        required: false
+        default: v1
+    secrets:
+      GEMINI_API_KEY:
+        description: AI Studio の無料枠キー（呼び出し元リポジトリの Actions secret）
+        required: false
+      QUIZ_STORE_KEY:
+        description: 32バイトの乱数を base64 にした値（呼び出し元リポジトリの Actions secret）
+        required: false
+
+permissions: {}
+
+jobs:
+  generate:
+    name: generate quiz
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+      statuses: write
+    concurrency:
+      group: pr-quiz-gen-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      - name: Checkout pr-quiz (not the PR code)
+        uses: actions/checkout@v5
+        with:
+          repository: niwanowa/pr-quiz
+          ref: ${{ inputs.pr_quiz_ref }}
+          persist-credentials: false
+      - name: Setup Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Generate quiz
+        run: node dist/pull-request.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          QUIZ_STORE_KEY: ${{ secrets.QUIZ_STORE_KEY }}
+          PR_QUIZ_MODEL: ${{ inputs.model }}
+          PR_QUIZ_QUESTION_COUNT: ${{ inputs.question_count }}
+          PR_QUIZ_FREE_TEXT_QUESTIONS: ${{ inputs.free_text_questions }}
+          PR_QUIZ_MAX_DIFF_CHARS: ${{ inputs.max_diff_chars }}
+          PR_QUIZ_MIN_CHANGED_LINES: ${{ inputs.min_changed_lines }}
+          PR_QUIZ_SKIP_PATHS: ${{ inputs.skip_paths }}
+          PR_QUIZ_SKIP_LABEL: ${{ inputs.skip_label }}
+          PR_QUIZ_SKIP_DRAFTS: ${{ inputs.skip_drafts }}
+
+  answer:
+    name: grade answers
+    # クイズに関係しないコメントの作成・編集は、ランナーを起動する前に捨てる（細かい判定は実行時にコードでやり直す）
+    if: >-
+      github.event_name == 'issue_comment' &&
+      github.event.issue.pull_request &&
+      github.event.sender.type != 'Bot' &&
+      (
+        (github.event.action == 'edited' &&
+         github.event.comment.user.login == 'github-actions[bot]' &&
+         contains(github.event.comment.body, '<!-- pr-quiz:card '))
+        ||
+        (github.event.comment.user.type != 'Bot' &&
+         (contains(github.event.comment.body, '## 回答') ||
+          contains(github.event.comment.body, '問')))
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+      statuses: write
+    concurrency:
+      group: pr-quiz-ans-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    steps:
+      - name: Checkout pr-quiz (not the PR code)
+        uses: actions/checkout@v5
+        with:
+          repository: niwanowa/pr-quiz
+          ref: ${{ inputs.pr_quiz_ref }}
+          persist-credentials: false
+      - name: Setup Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Grade answers
+        run: node dist/comment.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          QUIZ_STORE_KEY: ${{ secrets.QUIZ_STORE_KEY }}
+          PR_QUIZ_MODEL: ${{ inputs.model }}
+          PR_QUIZ_QUESTION_COUNT: ${{ inputs.question_count }}
+          PR_QUIZ_FREE_TEXT_QUESTIONS: ${{ inputs.free_text_questions }}
+          PR_QUIZ_MAX_DIFF_CHARS: ${{ inputs.max_diff_chars }}
+          PR_QUIZ_MIN_CHANGED_LINES: ${{ inputs.min_changed_lines }}
+          PR_QUIZ_SKIP_PATHS: ${{ inputs.skip_paths }}
+          PR_QUIZ_SKIP_LABEL: ${{ inputs.skip_label }}
+          PR_QUIZ_SKIP_DRAFTS: ${{ inputs.skip_drafts }}
