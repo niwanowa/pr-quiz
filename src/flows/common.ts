@@ -15,11 +15,12 @@ import type { ErrorCode, Phase } from "../shared/types.js";
 import {
   errorComment,
   LeakGuard,
+  llmErrorResolvedComment,
   rateLimitComment,
   rateLimitResolvedComment,
   type ErrorDetail,
 } from "../github/comments.js";
-import { findBotComment, type MarkerKind } from "../github/markers.js";
+import { findBotComment, leadMarker, type MarkerKind } from "../github/markers.js";
 import { parseStoreKey } from "../store/crypto.js";
 import type { FlowContext, FlowResult } from "./context.js";
 
@@ -81,8 +82,13 @@ export async function upsertBotComment(
   return ctx.port.createComment(pr, body);
 }
 
-/** 同じ phase・SHA のレート制限コメントが open なら、解消に書き換える */
-export async function resolveRateLimit(
+/**
+ * 同じ phase・SHA の一時的な失敗のコメントを、成功したあとに「解消しました」に書き換える。
+ * - レート制限コメント（state=open）
+ * - llm_error のエラーコメント（state が resolved でないもの。#6）
+ * 書き換えに失敗しても、成功した処理は止めない（表示だけの話なので warn に留める）。
+ */
+export async function resolveTransientFailures(
   ctx: FlowContext,
   pr: number,
   comments: IssueComment[],
@@ -91,11 +97,22 @@ export async function resolveRateLimit(
   model: string,
 ): Promise<void> {
   const open = findBotComment(comments, "ratelimit", { phase, sha, state: "open" });
-  if (open === null) return;
-  try {
-    await ctx.port.updateComment(open.id, rateLimitResolvedComment(phase, sha, model, ctx.runUrl));
-  } catch (err) {
-    ctx.logger.warn("レート制限コメントを解消に書き換えられませんでした", { error: errName(err) });
+  if (open !== null) {
+    try {
+      await ctx.port.updateComment(open.id, rateLimitResolvedComment(phase, sha, model, ctx.runUrl));
+    } catch (err) {
+      ctx.logger.warn("レート制限コメントを解消に書き換えられませんでした", { error: errName(err) });
+    }
+  }
+
+  // エラーコメントは open のとき state を持たない（#6 より前のコメントも同じ）。upsert で phase・SHA・code ごとに1つ
+  const llmErr = findBotComment(comments, "error", { phase, sha, code: "llm_error" });
+  if (llmErr !== null && leadMarker(llmErr.body)?.fields.state !== "resolved") {
+    try {
+      await ctx.port.updateComment(llmErr.id, llmErrorResolvedComment(phase, sha, ctx.runUrl));
+    } catch (err) {
+      ctx.logger.warn("Gemini API のエラーコメントを解消に書き換えられませんでした", { error: errName(err) });
+    }
   }
 }
 
