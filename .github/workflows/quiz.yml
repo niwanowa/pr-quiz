@@ -65,7 +65,14 @@ permissions: {}
 jobs:
   generate:
     name: generate quiz
-    if: github.event_name == 'pull_request'
+    # quiz-skip 以外のラベルの labeled / unlabeled ではジョブを起動しない
+    # （起動すると同じ concurrency group の出題中の run を取り消してしまい、しかも何もしないため）
+    if: >-
+      github.event_name == 'pull_request' &&
+      (
+        (github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
+        github.event.label.name == inputs.skip_label
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

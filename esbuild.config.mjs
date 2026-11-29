@@ -4,9 +4,11 @@ import { readdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
 
 const cliDir = "src/cli";
+// src/cli のうちエントリではないもの（A/B の本物を詰める deps）
+const NOT_ENTRIES = new Set(["deps.ts"]);
 const entries = existsSync(cliDir)
   ? readdirSync(cliDir)
-      .filter((f) => f.endsWith(".ts"))
+      .filter((f) => f.endsWith(".ts") && !NOT_ENTRIES.has(f))
       .sort()
       .map((f) => join(cliDir, f))
   : [];

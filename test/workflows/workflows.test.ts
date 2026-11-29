@@ -112,7 +112,10 @@ describe("再利用ワークフロー（quiz.yml）", () => {
   });
 
   it("ジョブの if と concurrency（2つは別 group）", () => {
-    expect(gen.if).toBe("github.event_name == 'pull_request'");
+    expect(gen.if).toMatch(/^github.event_name == 'pull_request' &&/);
+    // quiz-skip 以外のラベル操作では起動しない（出題中の run を取り消さないため）
+    expect(gen.if).toContain("github.event.label.name == inputs.skip_label");
+    expect(gen.if).toContain("github.event.action != 'labeled'");
     expect(gen.concurrency).toEqual({ group: "pr-quiz-gen-${{ github.event.pull_request.number }}", "cancel-in-progress": true });
     expect(ans.concurrency).toEqual({ group: "pr-quiz-ans-${{ github.event.issue.number }}", "cancel-in-progress": false });
     expect(gen.concurrency.group).not.toBe(ans.concurrency.group);
