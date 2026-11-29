@@ -361,6 +361,8 @@ class AnswerRun {
   private readonly links = new Map<number, string>();
   /** 記述カードを正規の本文に戻す書き込み（stillCurrent のあとで書く） */
   private freeRestore: { id: number; body: string; n: number } | null = null;
+  /** この run のイベントで人がチェックを付け替えた選択肢カードの問番号（readCards で決める） */
+  private touchedChoice: number | null = null;
 
   constructor(
     private readonly ctx: FlowContext,
@@ -469,6 +471,7 @@ class AnswerRun {
       let plan: CardPlan = { ref, override: null, problem: null };
 
       if (ev !== null && ev.card.n === q.n && ev.card.comment.id === ref.comment.id) {
+        this.touchedChoice = q.n;
         const from = ev.event.changes?.body?.from;
         if (!ev.senderOk) {
           // 書き戻す先: 編集前の本文が正規の形（チェックだけの違い）ならそれ、違えば正規の本文
@@ -557,7 +560,12 @@ class AnswerRun {
     return h !== null && h.quizId === this.quiz.quizId;
   }
 
-  /** そろっていないとき: 各カードの結果欄（未回答・回答済み・形式エラー）とヘッダーの進み具合 */
+  /**
+   * そろっていないとき: 各カードの結果欄（未回答・回答済み・形式エラー）とヘッダーの進み具合。
+   * すでに採点結果（**結果**）が出ていて、今も答えがあるカードは結果欄を書き換えない（#2）。
+   * チェックの付け替えでは一時的に0個・2個を通るので、そのたびに他の問のヒント・足りない観点・正解が消えないように。
+   * ただし、このイベントで付け替えた選択肢カード自身は、答えが前回の採点と違いうるので「回答済み」にする
+   */
   async writeProgress(sheet: AnswerSheet, notices: string[]): Promise<void> {
     const problems = new Map<number, CardProblemCode>();
     for (const p of sheet.problems) if (!problems.has(p.n)) problems.set(p.n, p.code);
@@ -570,6 +578,11 @@ class AnswerRun {
         views.set(q.n, sender !== undefined ? { kind: "problem", code, sender } : { kind: "problem", code });
         progress.set(q.n, "problem");
       } else if (sheet.answers.has(q.n)) {
+        if (q.n !== this.touchedChoice && this.hasGradedResult(q.n)) {
+          // 結果欄はそのまま。ヘッダーの進み具合は、そろっていないときの値（回答済み）にする
+          progress.set(q.n, "answered");
+          continue;
+        }
         views.set(q.n, { kind: "answered" });
         progress.set(q.n, "answered");
       } else {
@@ -580,6 +593,14 @@ class AnswerRun {
     this.precheckResults(views);
     await this.writeHeader(progress, notices, this.state);
     await this.writeCards(views);
+  }
+
+  /** そのカードの結果欄に、すでに採点結果（**結果**）が出ているか */
+  private hasGradedResult(n: number): boolean {
+    const ref = this.cards.get(n);
+    if (ref === undefined) return false;
+    const inner = resultSectionOf(ref.comment.body);
+    return inner !== null && inner.includes("**結果**");
   }
 
   /**
@@ -616,8 +637,7 @@ class AnswerRun {
     // freeCache は合否しか持たないので、作り直すと記述の「足りない観点」が「そのほか」に変わってしまうため
     const views = new Map<number, CardResultView>();
     for (const [n, v] of outcome.cards) {
-      const inner = this.cards.get(n) === undefined ? null : resultSectionOf(this.cards.get(n)!.comment.body);
-      if (inner !== null && inner.includes("**結果**")) continue;
+      if (this.hasGradedResult(n)) continue;
       views.set(n, v);
     }
     this.precheckResults(views);

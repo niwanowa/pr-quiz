@@ -192,6 +192,61 @@ describe("comment flow: カードで答える", () => {
     expect(h.gh.latestStatus(HEAD)?.update).toEqual({ state: "pending", reason: "failed_attempt" });
   });
 
+  it("不合格のあとチェックを付け替える途中（2つ → 0個）→ 他の問の採点結果（ヒント・足りない観点・正解）を消さない（#2）", async () => {
+    const h = await ready();
+    await check(h, 1, ["A"]); // 不正解
+    await check(h, 2, ["A"]); // 正解
+    h.llm.replyJson(GRADE_FAIL);
+    const first = await say(h, "問3: よくわからない");
+    expect(first.result.outcome).toBe("failed_attempt");
+    const graded3 = resultOf(card(h, 3).body);
+    expect(graded3).toContain("足りない観点");
+    expect(graded3).toContain(`ヒント（弱）: ${q3.hints.weak}`);
+    const graded2 = resultOf(card(h, 2).body);
+    expect(graded2).toBe("**結果**: 正解です（1回目の採点）");
+
+    // 問1を付け替える途中で一時的に2つチェック（multiple_checked）→ そろっていない
+    const r1 = await check(h, 1, ["A", "C"]);
+    expect(r1.outcome).toBe("incomplete");
+    expect(resultOf(card(h, 1).body)).toContain("チェックは1つだけにしてください");
+    expect(resultOf(card(h, 2).body)).toBe(graded2);
+    expect(resultOf(card(h, 3).body)).toBe(graded3);
+
+    // さらに一時的に0個（未回答）
+    const r2 = await check(h, 1, []);
+    expect(r2.outcome).toBe("incomplete");
+    expect(resultOf(card(h, 1).body)).toBe("**状態**: 未回答");
+    expect(resultOf(card(h, 2).body)).toBe(graded2);
+    expect(resultOf(card(h, 3).body)).toBe(graded3);
+
+    // 元の答えに戻す → 同じ答えの組。LLM は呼ばない。記述の「足りない観点」も残っている
+    const r3 = await check(h, 1, ["A"]);
+    expect(r3.outcome).toBe("already_graded");
+    expect(h.llm.callCount).toBe(1);
+    expect(resultOf(card(h, 1).body)).toContain(`ヒント（弱）: ${q1.hints.weak}`);
+    expect(resultOf(card(h, 2).body)).toBe(graded2);
+    expect(resultOf(card(h, 3).body)).toBe(graded3);
+    noSecretsAnywhere(h);
+  });
+
+  it("不合格のあと、そろっていない間に付け替えたカード自身は「回答済み」になる。ほかの採点済みのカードは残す（#2）", async () => {
+    const h = await ready();
+    await check(h, 1, ["A"]);
+    await check(h, 2, ["A"]);
+    h.llm.replyJson(GRADE_FAIL);
+    await say(h, "問3: よくわからない");
+    const graded3 = resultOf(card(h, 3).body);
+    // 問2を外す → 問2だけ未回答
+    await check(h, 2, []);
+    expect(resultOf(card(h, 2).body)).toBe("**状態**: 未回答");
+    // 問2が未回答のまま、問1を A → B に付け替える（1つだけチェック）→ 問1は前回の結果ではなく「回答済み」
+    const r = await check(h, 1, ["B"]);
+    expect(r.outcome).toBe("incomplete");
+    expect(h.llm.callCount).toBe(1);
+    expect(resultOf(card(h, 1).body)).toBe("**状態**: 回答済み（全問そろうと採点します）");
+    expect(resultOf(card(h, 3).body)).toBe(graded3);
+  });
+
   it("チェック2つ → その問は未回答 + 形式エラー、ほかがそろっていても採点しない", async () => {
     const h = await ready();
     await check(h, 2, ["A"]);
