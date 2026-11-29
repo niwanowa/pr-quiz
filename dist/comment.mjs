@@ -1832,9 +1832,12 @@ var RateLimitError = class extends PrQuizError {
 };
 var LlmError = class extends PrQuizError {
   httpStatus;
+  /** モデルの出力が JSON として読めない・空・途中で切れた（出題では作り直し枠で1回やり直す。SPEC 2.7-5） */
+  invalidOutput;
   constructor(message, opts = {}) {
     super("llm_error", message, opts.cause === void 0 ? void 0 : { cause: opts.cause });
     if (opts.httpStatus !== void 0) this.httpStatus = opts.httpStatus;
+    this.invalidOutput = opts.invalidOutput === true;
   }
 };
 var QuizValidationError = class extends PrQuizError {
@@ -2586,9 +2589,10 @@ async function runCommentFlow(ctx, event) {
       const current = comments.find((c) => c.id === ec.id);
       eventCard = current === void 0 ? null : readCard(current);
       const from = event.changes?.body?.from;
-      if (eventCard === null && current !== void 0 && from !== void 0) {
+      if (current !== void 0 && from !== void 0) {
         const before = readCard({ ...current, body: from });
-        if (before !== null) {
+        const same = eventCard !== null && before !== null && eventCard.quizId === before.quizId && eventCard.n === before.n && eventCard.kind === before.kind && eventCard.sha.toLowerCase() === before.sha.toLowerCase();
+        if (before !== null && !same) {
           eventCard = { ...before, comment: current };
           adoptCard = true;
         }
@@ -2621,6 +2625,14 @@ async function runCommentFlow(ctx, event) {
       await port.setStatus(quiz.headSha, { state: "success", reason: "passed" }, targetUrl);
       logger.info("\u5408\u683C\u6E08\u307F\u306A\u306E\u3067\u63A1\u70B9\u3057\u307E\u305B\u3093", { pr });
       return ignore("already_passed");
+    }
+    if (route === "card" && eventCard !== null && (eventCard.kind === "free" || !senderOk)) {
+      await run.readCards({ card: eventCard, event, senderOk });
+      if (!await run.stillCurrent()) return ignore("stale");
+      await run.flushFreeRestore();
+      await run.writeOverridesOnly();
+      logger.info("\u30AB\u30FC\u30C9\u306E\u7DE8\u96C6\u3092\u5143\u306B\u623B\u3057\u307E\u3057\u305F", { pr, n: eventCard.n, kind: eventCard.kind, authorized: senderOk });
+      return ignore(eventCard.kind === "free" ? "free_card_restored" : "unauthorized_card_restored");
     }
     let sheet;
     let notices = [];
@@ -2673,11 +2685,12 @@ async function runCommentFlow(ctx, event) {
     try {
       grade = await ctx.ab.gradeAnswers(quiz, sheet, state, ctx.llm ?? missingLlm(config.model));
     } catch (err) {
-      if (err instanceof RateLimitError) {
+      if (err instanceof RateLimitError && await run.stillCurrent()) {
         await run.writeHeader(new Map(pub.questions.map((q) => [q.n, "grading_rate_limited"])), notices, state);
       }
       throw err;
     }
+    if (!await run.stillCurrent()) return ignore("stale");
     const outcome = ctx.ab.applyGrade(quiz, sheet, state, grade);
     const progress = /* @__PURE__ */ new Map();
     for (const q of pub.questions) {
@@ -2776,8 +2789,10 @@ var AnswerRun = class {
   freeRestore = null;
   /** マーカーが壊されたカードを、この run のカードとして扱う */
   adoptCard(ref) {
+    this.cards = findCards(this.comments.filter((c) => c.id !== ref.comment.id), this.quiz.quizId);
     this.cards.set(ref.n, ref);
-    this.links.set(ref.n, commentUrl(this.ctx, this.pull.number, ref.comment));
+    this.links.clear();
+    for (const [n, c] of this.cards) this.links.set(n, commentUrl(this.ctx, this.pull.number, c.comment));
   }
   /** 今の state で、その問の結果欄に出ていてよいヒントの段階（外した回数から） */
   shownHintLevel(n) {
@@ -2817,10 +2832,10 @@ var AnswerRun = class {
       if (ref !== void 0) {
         const n = ev.card.n;
         const canonicalBlank = this.blank(this.canonical(n, ""));
-        if (!ev.senderOk || this.ctx.ab.classifyCardEdit(canonicalBlank, this.blank(ref.comment.body)) !== "no_change") {
-          const from = ev.event.changes?.body?.from;
+        const from = ev.event.changes?.body?.from;
+        if (!ev.senderOk || from === void 0 || normalizeNewlines(from) !== normalizeNewlines(ref.comment.body) || this.ctx.ab.classifyCardEdit(canonicalBlank, this.blank(ref.comment.body)) !== "no_change") {
           const fromOk = from !== void 0 && this.ctx.ab.classifyCardEdit(canonicalBlank, this.blank(from)) === "no_change";
-          const inner = (fromOk ? resultSectionOf(from) : null) ?? resultSectionOf(ref.comment.body) ?? this.ctx.ab.renderCardResult({ kind: "unanswered" }, { n });
+          const inner = (fromOk ? resultSectionOf(from) : null) ?? this.ctx.ab.renderCardResult({ kind: "unanswered" }, { n });
           const restored = this.canonical(n, inner);
           if (restored !== ref.comment.body) {
             this.guard.card(restored, inner, allowedHintsFor(n, this.shownHintLevel(n)), `card ${n}`);
@@ -3380,19 +3395,19 @@ function extractJson(json) {
     throw new LlmError(`gemini: prompt blocked (${String(r.promptFeedback.blockReason)})`, { httpStatus: 200 });
   }
   const cand = r.candidates?.[0];
-  if (cand === void 0) throw new LlmError("gemini: no candidates");
+  if (cand === void 0) throw new LlmError("gemini: no candidates", { invalidOutput: true });
   const finish2 = cand.finishReason;
-  if (finish2 === "MAX_TOKENS") throw new LlmError("gemini: finishReason MAX_TOKENS");
+  if (finish2 === "MAX_TOKENS") throw new LlmError("gemini: finishReason MAX_TOKENS", { invalidOutput: true });
   if (finish2 !== void 0 && finish2 !== "STOP") {
     throw new LlmError(`gemini: finishReason ${String(finish2)}`, { httpStatus: 200 });
   }
   const parts = cand.content?.parts ?? [];
   const text = parts.filter((p) => p.thought !== true && typeof p.text === "string").map((p) => p.text).join("");
-  if (text.trim() === "") throw new LlmError("gemini: empty output");
+  if (text.trim() === "") throw new LlmError("gemini: empty output", { invalidOutput: true });
   try {
     return JSON.parse(stripFence(text));
   } catch {
-    throw new LlmError("gemini: output is not valid JSON");
+    throw new LlmError("gemini: output is not valid JSON", { invalidOutput: true });
   }
 }
 function stripFence(s) {
@@ -8612,7 +8627,7 @@ function buildSecretQuiz(output, input, meta) {
   };
 }
 function isBadJsonError(err) {
-  return err instanceof LlmError && err.httpStatus === void 0;
+  return err instanceof LlmError && err.invalidOutput;
 }
 async function generateQuiz(input, llm, config, deps) {
   const maxAttempts = Math.max(1, Math.floor(config.generateMaxAttempts));

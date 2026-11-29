@@ -81,7 +81,8 @@ export function buildSecretQuiz(
 
 /** LLM クライアントが投げる「応答 JSON の不正」（HTTP の状態を持たない LlmError） */
 function isBadJsonError(err: unknown): boolean {
-  return err instanceof LlmError && err.httpStatus === undefined;
+  // ネットワーク障害などの LlmError（httpStatus 無し）と区別するため、出力不正の印で判定する
+  return err instanceof LlmError && err.invalidOutput;
 }
 
 /**

@@ -192,15 +192,15 @@ describe("generateQuiz", () => {
 
   it("応答 JSON の不正（httpStatus の無い LlmError）は作り直しの枠で1回やり直す", async () => {
     const llm = new FakeLlmClient()
-      .replyError(new LlmError("応答がJSONではありません"))
+      .replyError(new LlmError("応答がJSONではありません", { invalidOutput: true }))
       .replyJson(modelOutputFixture("valid"));
     const quiz = await generateQuiz(input(), llm, config, deps());
     expect(llm.callCount).toBe(2);
     expect(quiz.questions).toHaveLength(3);
 
     const llm2 = new FakeLlmClient()
-      .replyError(new LlmError("not json"))
-      .replyError(new LlmError("not json"));
+      .replyError(new LlmError("not json", { invalidOutput: true }))
+      .replyError(new LlmError("not json", { invalidOutput: true }));
     await expect(generateQuiz(input(), llm2, config, deps())).rejects.toBeInstanceOf(QuizValidationError);
     expect(llm2.callCount).toBe(2);
   });

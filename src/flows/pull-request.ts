@@ -5,6 +5,7 @@ import { toPublicQuiz } from "../shared/public.js";
 import type { IssueComment, PullInfo } from "../shared/ports.js";
 import type { ProgressValue, PublicQuiz, SecretQuiz } from "../shared/types.js";
 import { PrQuizError, StoreError } from "../shared/errors.js";
+import picomatch from "picomatch";
 import { omittedPatchPaths } from "../github/omitted.js";
 import { buildCardBody, buildHeaderBody, HEADER_MAX_CHARS, resultSectionOf } from "../github/cards.js";
 import {
@@ -135,8 +136,9 @@ export async function runPullRequestFlow(ctx: FlowContext, event: PullRequestEve
     comments = await port.listComments(pr);
 
     // patch が省略されたファイル（大きすぎる差分）が出題の対象に残っているなら、「変更なし」にしない（fail-open 防止）
-    const omitted = new Set(omittedPatchPaths(raw));
-    const omittedKept = prepared.files.filter((f) => omitted.has(f));
+    // 切り詰め前の差分で判定する（切り詰めで落ちたファイルも、変更が無いことにはならない）
+    const isSkipped = config.skipPaths.length === 0 ? () => false : picomatch(config.skipPaths, { dot: true });
+    const omittedKept = omittedPatchPaths(raw).filter((f) => !isSkipped(f));
     if (omittedKept.length > 0) {
       logger.warn("差分が大きすぎて一部のファイルの内容を取得できませんでした", { pr, files: omittedKept.length });
       if (!prepared.meaningful) {

@@ -146,10 +146,18 @@ export async function runCommentFlow(ctx: FlowContext, event: IssueCommentEvent)
       const current = comments.find((c) => c.id === ec.id);
       eventCard = current === undefined ? null : readCard(current);
       const from = event.changes?.body?.from;
-      if (eventCard === null && current !== undefined && from !== undefined) {
-        // マーカーが消された・壊されたカード: 編集前の本文からどのカードかを決め、今の本文は改ざんとして扱う
+      if (current !== undefined && from !== undefined) {
+        // 編集前の本文のマーカーを正とする。マーカーが消された・値（quiz / sha / n / kind）を書き換えられたカードは、
+        // 編集前の本文からどのカードかを決め、今の本文は改ざんとして扱う
         const before = readCard({ ...current, body: from });
-        if (before !== null) {
+        const same =
+          eventCard !== null &&
+          before !== null &&
+          eventCard.quizId === before.quizId &&
+          eventCard.n === before.n &&
+          eventCard.kind === before.kind &&
+          eventCard.sha.toLowerCase() === before.sha.toLowerCase();
+        if (before !== null && !same) {
           eventCard = { ...before, comment: current };
           adoptCard = true;
         }
@@ -189,6 +197,17 @@ export async function runCommentFlow(ctx: FlowContext, event: IssueCommentEvent)
       await port.setStatus(quiz.headSha, { state: "success", reason: "passed" }, targetUrl);
       logger.info("合格済みなので採点しません", { pr });
       return ignore("already_passed");
+    }
+
+    // 記述カードの編集（チェック欄が無いので、人が変えてよいところは無い）・権限の無い人のカードの編集:
+    // 書き戻し・正規化だけをして終わる（採点・他のカード・ヘッダー・Status には触れない）
+    if (route === "card" && eventCard !== null && (eventCard.kind === "free" || !senderOk)) {
+      await run.readCards({ card: eventCard, event, senderOk });
+      if (!(await run.stillCurrent())) return ignore("stale");
+      await run.flushFreeRestore();
+      await run.writeOverridesOnly();
+      logger.info("カードの編集を元に戻しました", { pr, n: eventCard.n, kind: eventCard.kind, authorized: senderOk });
+      return ignore(eventCard.kind === "free" ? "free_card_restored" : "unauthorized_card_restored");
     }
 
     // 2.3-6 答えをそろえる
@@ -252,12 +271,15 @@ export async function runCommentFlow(ctx: FlowContext, event: IssueCommentEvent)
     try {
       grade = await ctx.ab.gradeAnswers(quiz, sheet, state, ctx.llm ?? missingLlm(config.model));
     } catch (err) {
-      if (err instanceof RateLimitError) {
+      // 採点の間に新しい push で無効化されていたら、無効化済みのヘッダーを書き戻さない（2.10）
+      if (err instanceof RateLimitError && (await run.stillCurrent())) {
         // last を進めない（同じ答えでも次のイベントで採点される）。カードの結果欄は変えない
         await run.writeHeader(new Map(pub.questions.map((q) => [q.n, "grading_rate_limited" as ProgressValue])), notices, state);
       }
       throw err;
     }
+    // 採点（LLM）には時間がかかるので、書く前にもう一度確かめる（新しい push で無効化されたヘッダーと暗号ブロックを復活させない）
+    if (!(await run.stillCurrent())) return ignore("stale");
     const outcome = ctx.ab.applyGrade(quiz, sheet, state, grade);
 
     // 2.3-11 結果を書く（state を先に。カードが途中で失敗しても、同じ答えで二重に採点しない）
@@ -333,7 +355,7 @@ const NO_CALL_LLM = {
 /** 1回の run の中で、カードとヘッダーを読み書きする */
 class AnswerRun {
   private readonly plans = new Map<number, CardPlan>();
-  private readonly cards: Map<number, CardRef>;
+  private cards: Map<number, CardRef>;
   private readonly links = new Map<number, string>();
   /** 記述カードを正規の本文に戻す書き込み（stillCurrent のあとで書く） */
   private freeRestore: { id: number; body: string; n: number } | null = null;
@@ -355,8 +377,11 @@ class AnswerRun {
 
   /** マーカーが壊されたカードを、この run のカードとして扱う */
   adoptCard(ref: CardRef): void {
+    // 改ざんされたマーカーのまま別の問として拾われていないよう、このコメントを除いて引き直してから登録する
+    this.cards = findCards(this.comments.filter((c) => c.id !== ref.comment.id), this.quiz.quizId);
     this.cards.set(ref.n, ref);
-    this.links.set(ref.n, commentUrl(this.ctx, this.pull.number, ref.comment));
+    this.links.clear();
+    for (const [n, c] of this.cards) this.links.set(n, commentUrl(this.ctx, this.pull.number, c.comment));
   }
 
   /** 今の state で、その問の結果欄に出ていてよいヒントの段階（外した回数から） */
@@ -406,13 +431,18 @@ class AnswerRun {
       if (ref !== undefined) {
         const n = ev.card.n;
         const canonicalBlank = this.blank(this.canonical(n, ""));
-        if (!ev.senderOk || this.ctx.ab.classifyCardEdit(canonicalBlank, this.blank(ref.comment.body)) !== "no_change") {
-          // 結果欄は、編集前の本文が正規の形ならそこから取る（結果欄だけを書き換えられた場合も戻すため）
-          const from = ev.event.changes?.body?.from;
+        const from = ev.event.changes?.body?.from;
+        // 記述カードは人が変えてよいところが無い。結果欄を含めて編集前と違えば戻す
+        if (
+          !ev.senderOk ||
+          from === undefined ||
+          normalizeNewlines(from) !== normalizeNewlines(ref.comment.body) ||
+          this.ctx.ab.classifyCardEdit(canonicalBlank, this.blank(ref.comment.body)) !== "no_change"
+        ) {
+          // 結果欄は、編集前の本文が正規の形ならそこから取る。そうでなければ未回答に戻す（改ざんされた文を再投稿しない）
           const fromOk = from !== undefined && this.ctx.ab.classifyCardEdit(canonicalBlank, this.blank(from)) === "no_change";
           const inner =
             (fromOk ? resultSectionOf(from) : null) ??
-            resultSectionOf(ref.comment.body) ??
             this.ctx.ab.renderCardResult({ kind: "unanswered" }, { n });
           const restored = this.canonical(n, inner);
           if (restored !== ref.comment.body) {

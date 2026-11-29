@@ -37,9 +37,12 @@ export class RateLimitError extends PrQuizError {
 /** 429以外のAPIエラー、応答JSON不正 */
 export class LlmError extends PrQuizError {
   readonly httpStatus?: number;
-  constructor(message: string, opts: { httpStatus?: number; cause?: unknown } = {}) {
+  /** モデルの出力が JSON として読めない・空・途中で切れた（出題では作り直し枠で1回やり直す。SPEC 2.7-5） */
+  readonly invalidOutput: boolean;
+  constructor(message: string, opts: { httpStatus?: number; invalidOutput?: boolean; cause?: unknown } = {}) {
     super("llm_error", message, opts.cause === undefined ? undefined : { cause: opts.cause });
     if (opts.httpStatus !== undefined) this.httpStatus = opts.httpStatus;
+    this.invalidOutput = opts.invalidOutput === true;
   }
 }
 

@@ -147,7 +147,7 @@ function errorName(err: unknown): string {
 
 /**
  * 200 の応答本文から、モデルの出力テキストを JSON として取り出す。不正なら LlmError。
- * - 出力が JSON として読めない・空・途中で切れた（MAX_TOKENS）・候補が無い → httpStatus 無しの LlmError
+ * - 出力が JSON として読めない・空・途中で切れた（MAX_TOKENS）・候補が無い → invalidOutput: true の LlmError
  *   （出題では「応答JSONの不正」として作り直し枠で1回やり直す。SPEC 2.7-5）
  * - 安全フィルタなどで止められた（blockReason、STOP / MAX_TOKENS 以外の finishReason）→ httpStatus 200 の LlmError（やり直さない）
  */
@@ -160,9 +160,9 @@ export function extractJson(json: unknown): unknown {
     throw new LlmError(`gemini: prompt blocked (${String(r.promptFeedback.blockReason)})`, { httpStatus: 200 });
   }
   const cand = r.candidates?.[0];
-  if (cand === undefined) throw new LlmError("gemini: no candidates");
+  if (cand === undefined) throw new LlmError("gemini: no candidates", { invalidOutput: true });
   const finish = cand.finishReason;
-  if (finish === "MAX_TOKENS") throw new LlmError("gemini: finishReason MAX_TOKENS");
+  if (finish === "MAX_TOKENS") throw new LlmError("gemini: finishReason MAX_TOKENS", { invalidOutput: true });
   if (finish !== undefined && finish !== "STOP") {
     throw new LlmError(`gemini: finishReason ${String(finish)}`, { httpStatus: 200 });
   }
@@ -171,11 +171,11 @@ export function extractJson(json: unknown): unknown {
     .filter((p) => p.thought !== true && typeof p.text === "string")
     .map((p) => p.text as string)
     .join("");
-  if (text.trim() === "") throw new LlmError("gemini: empty output");
+  if (text.trim() === "") throw new LlmError("gemini: empty output", { invalidOutput: true });
   try {
     return JSON.parse(stripFence(text));
   } catch {
-    throw new LlmError("gemini: output is not valid JSON");
+    throw new LlmError("gemini: output is not valid JSON", { invalidOutput: true });
   }
 }
 

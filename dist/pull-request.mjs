@@ -1657,9 +1657,9 @@ var require_picomatch = __commonJS({
     var utils = require_utils();
     var constants = require_constants();
     var isObject2 = (val) => val && typeof val === "object" && !Array.isArray(val);
-    var picomatch2 = (glob, options, returnState = false) => {
+    var picomatch3 = (glob, options, returnState = false) => {
       if (Array.isArray(glob)) {
-        const fns = glob.map((input) => picomatch2(input, options, returnState));
+        const fns = glob.map((input) => picomatch3(input, options, returnState));
         const arrayMatcher = (str) => {
           for (const isMatch of fns) {
             const state2 = isMatch(str);
@@ -1675,16 +1675,16 @@ var require_picomatch = __commonJS({
       }
       const opts = options || {};
       const posix = opts.windows;
-      const regex = isState ? picomatch2.compileRe(glob, options) : picomatch2.makeRe(glob, options, false, true);
+      const regex = isState ? picomatch3.compileRe(glob, options) : picomatch3.makeRe(glob, options, false, true);
       const state = regex.state;
       delete regex.state;
       let isIgnored = () => false;
       if (opts.ignore) {
         const ignoreOpts = { ...options, ignore: null, onMatch: null, onResult: null };
-        isIgnored = picomatch2(opts.ignore, ignoreOpts, returnState);
+        isIgnored = picomatch3(opts.ignore, ignoreOpts, returnState);
       }
       const matcher = (input, returnObject = false) => {
-        const { isMatch, match, output } = picomatch2.test(input, regex, options, { glob, posix });
+        const { isMatch, match, output } = picomatch3.test(input, regex, options, { glob, posix });
         const result = { glob, state, regex, posix, input, output, match, isMatch };
         if (typeof opts.onResult === "function") {
           opts.onResult(result);
@@ -1710,7 +1710,7 @@ var require_picomatch = __commonJS({
       }
       return matcher;
     };
-    picomatch2.test = (input, regex, options, { glob, posix } = {}) => {
+    picomatch3.test = (input, regex, options, { glob, posix } = {}) => {
       if (typeof input !== "string") {
         throw new TypeError("Expected input to be a string");
       }
@@ -1727,24 +1727,24 @@ var require_picomatch = __commonJS({
       }
       if (match === false || opts.capture === true) {
         if (opts.matchBase === true || opts.basename === true) {
-          match = picomatch2.matchBase(input, regex, options, posix);
+          match = picomatch3.matchBase(input, regex, options, posix);
         } else {
           match = regex.exec(output);
         }
       }
       return { isMatch: Boolean(match), match, output };
     };
-    picomatch2.matchBase = (input, glob, options, posix = options && options.windows) => {
-      const regex = glob instanceof RegExp ? glob : picomatch2.makeRe(glob, options);
+    picomatch3.matchBase = (input, glob, options, posix = options && options.windows) => {
+      const regex = glob instanceof RegExp ? glob : picomatch3.makeRe(glob, options);
       return regex.test(utils.basename(input, { windows: posix }));
     };
-    picomatch2.isMatch = (str, patterns, options) => picomatch2(patterns, options)(str);
-    picomatch2.parse = (pattern, options) => {
-      if (Array.isArray(pattern)) return pattern.map((p) => picomatch2.parse(p, options));
+    picomatch3.isMatch = (str, patterns, options) => picomatch3(patterns, options)(str);
+    picomatch3.parse = (pattern, options) => {
+      if (Array.isArray(pattern)) return pattern.map((p) => picomatch3.parse(p, options));
       return parse3(pattern, { ...options, fastpaths: false });
     };
-    picomatch2.scan = (input, options) => scan(input, options);
-    picomatch2.compileRe = (state, options, returnOutput = false, returnState = false) => {
+    picomatch3.scan = (input, options) => scan(input, options);
+    picomatch3.compileRe = (state, options, returnOutput = false, returnState = false) => {
       if (returnOutput === true) {
         return state.output;
       }
@@ -1755,13 +1755,13 @@ var require_picomatch = __commonJS({
       if (state && state.negated === true) {
         source = `^(?!${source}).*$`;
       }
-      const regex = picomatch2.toRegex(source, options);
+      const regex = picomatch3.toRegex(source, options);
       if (returnState === true) {
         regex.state = state;
       }
       return regex;
     };
-    picomatch2.makeRe = (input, options = {}, returnOutput = false, returnState = false) => {
+    picomatch3.makeRe = (input, options = {}, returnOutput = false, returnState = false) => {
       if (!input || typeof input !== "string") {
         throw new TypeError("Expected a non-empty string");
       }
@@ -1772,9 +1772,9 @@ var require_picomatch = __commonJS({
       if (!parsed.output) {
         parsed = parse3(input, options);
       }
-      return picomatch2.compileRe(parsed, options, returnOutput, returnState);
+      return picomatch3.compileRe(parsed, options, returnOutput, returnState);
     };
-    picomatch2.toRegex = (source, options) => {
+    picomatch3.toRegex = (source, options) => {
       try {
         const opts = options || {};
         return new RegExp(source, opts.flags || (opts.nocase ? "i" : ""));
@@ -1783,8 +1783,8 @@ var require_picomatch = __commonJS({
         return /$^/;
       }
     };
-    picomatch2.constants = constants;
-    module.exports = picomatch2;
+    picomatch3.constants = constants;
+    module.exports = picomatch3;
   }
 });
 
@@ -1794,14 +1794,14 @@ var require_picomatch2 = __commonJS({
     "use strict";
     var pico = require_picomatch();
     var utils = require_utils();
-    function picomatch2(glob, options, returnState = false) {
+    function picomatch3(glob, options, returnState = false) {
       if (options && (options.windows === null || options.windows === void 0)) {
         options = { ...options, windows: utils.isWindows() };
       }
       return pico(glob, options, returnState);
     }
-    Object.assign(picomatch2, pico);
-    module.exports = picomatch2;
+    Object.assign(picomatch3, pico);
+    module.exports = picomatch3;
   }
 });
 
@@ -1856,9 +1856,12 @@ var RateLimitError = class extends PrQuizError {
 };
 var LlmError = class extends PrQuizError {
   httpStatus;
+  /** モデルの出力が JSON として読めない・空・途中で切れた（出題では作り直し枠で1回やり直す。SPEC 2.7-5） */
+  invalidOutput;
   constructor(message, opts = {}) {
     super("llm_error", message, opts.cause === void 0 ? void 0 : { cause: opts.cause });
     if (opts.httpStatus !== void 0) this.httpStatus = opts.httpStatus;
+    this.invalidOutput = opts.invalidOutput === true;
   }
 };
 var QuizValidationError = class extends PrQuizError {
@@ -1878,6 +1881,9 @@ var LeakError = class extends PrQuizError {
     super("leak_guard", message);
   }
 };
+
+// src/flows/pull-request.ts
+var import_picomatch = __toESM(require_picomatch2(), 1);
 
 // src/github/omitted.ts
 var PREFIX = "pr-quiz-patch-omitted ";
@@ -2656,8 +2662,8 @@ async function runPullRequestFlow(ctx, event) {
     const raw = await port.getDiff(pr);
     const prepared = ctx.ab.prepareDiff(raw, config);
     comments = await port.listComments(pr);
-    const omitted = new Set(omittedPatchPaths(raw));
-    const omittedKept = prepared.files.filter((f) => omitted.has(f));
+    const isSkipped = config.skipPaths.length === 0 ? () => false : (0, import_picomatch.default)(config.skipPaths, { dot: true });
+    const omittedKept = omittedPatchPaths(raw).filter((f) => !isSkipped(f));
     if (omittedKept.length > 0) {
       logger.warn("\u5DEE\u5206\u304C\u5927\u304D\u3059\u304E\u3066\u4E00\u90E8\u306E\u30D5\u30A1\u30A4\u30EB\u306E\u5185\u5BB9\u3092\u53D6\u5F97\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F", { pr, files: omittedKept.length });
       if (!prepared.meaningful) {
@@ -3167,19 +3173,19 @@ function extractJson(json) {
     throw new LlmError(`gemini: prompt blocked (${String(r.promptFeedback.blockReason)})`, { httpStatus: 200 });
   }
   const cand = r.candidates?.[0];
-  if (cand === void 0) throw new LlmError("gemini: no candidates");
+  if (cand === void 0) throw new LlmError("gemini: no candidates", { invalidOutput: true });
   const finish2 = cand.finishReason;
-  if (finish2 === "MAX_TOKENS") throw new LlmError("gemini: finishReason MAX_TOKENS");
+  if (finish2 === "MAX_TOKENS") throw new LlmError("gemini: finishReason MAX_TOKENS", { invalidOutput: true });
   if (finish2 !== void 0 && finish2 !== "STOP") {
     throw new LlmError(`gemini: finishReason ${String(finish2)}`, { httpStatus: 200 });
   }
   const parts = cand.content?.parts ?? [];
   const text = parts.filter((p) => p.thought !== true && typeof p.text === "string").map((p) => p.text).join("");
-  if (text.trim() === "") throw new LlmError("gemini: empty output");
+  if (text.trim() === "") throw new LlmError("gemini: empty output", { invalidOutput: true });
   try {
     return JSON.parse(stripFence(text));
   } catch {
-    throw new LlmError("gemini: output is not valid JSON");
+    throw new LlmError("gemini: output is not valid JSON", { invalidOutput: true });
   }
 }
 function stripFence(s) {
@@ -7642,7 +7648,7 @@ async function runEntry(env, expectedEvents, run) {
 }
 
 // src/questions/diff.ts
-var import_picomatch = __toESM(require_picomatch2(), 1);
+var import_picomatch2 = __toESM(require_picomatch2(), 1);
 import { createHash } from "node:crypto";
 var WORKFLOWS_PREFIX = ".github/workflows/";
 function unquote(p) {
@@ -7732,7 +7738,7 @@ function splitDiff(raw) {
 function makeSkipMatcher(patterns) {
   const pats = patterns.filter((p) => p.trim() !== "");
   if (pats.length === 0) return () => false;
-  const isMatch = (0, import_picomatch.default)(pats, { dot: true });
+  const isMatch = (0, import_picomatch2.default)(pats, { dot: true });
   return (path) => isMatch(path);
 }
 function cutText(text, max) {
@@ -8393,7 +8399,7 @@ function buildSecretQuiz(output, input, meta) {
   };
 }
 function isBadJsonError(err) {
-  return err instanceof LlmError && err.httpStatus === void 0;
+  return err instanceof LlmError && err.invalidOutput;
 }
 async function generateQuiz(input, llm, config, deps) {
   const maxAttempts = Math.max(1, Math.floor(config.generateMaxAttempts));

@@ -236,3 +236,139 @@ describe("レビュー #9: 合格後にチェックを付け替えたカード�
     expect(h.gh.latestStatus(HEAD)?.update).toEqual({ state: "success", reason: "passed" });
   });
 });
+
+// ---- レビュー2回目の指摘 ----
+import { HEAD2 } from "../flows/harness.js";
+
+describe("レビュー2 #1: 切り詰めで落ちた省略ファイルも「変更なし」にしない", () => {
+  it("小さな変更（2行）+ 切り詰めで落ちる patch 省略ファイル → success にしない", async () => {
+    const h = setup({ ab: abDeps, config: { maxDiffChars: 2000 } });
+    const long = "x".repeat(1900);
+    const small = `diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-const a = "${long}";\n+const a = "${long}!";\n`;
+    const huge = `diff --git a/src/huge.ts b/src/huge.ts\n--- a/src/huge.ts\n+++ b/src/huge.ts\n${omittedPatchLine("src/huge.ts", 12000, 0)}\n`;
+    h.gh.setDiff(PR, small + huge);
+    const r = await runPullRequestFlow(h.ctx, prEvent("opened"));
+    expect(r.exitCode).toBe(1);
+    expect(h.gh.statuses.some((s) => s.update.state === "success")).toBe(false);
+  });
+});
+
+describe("レビュー2 #2: 採点中に新しい push があったら書かない", () => {
+  it("LLM の応答中に head が進む → stale、無効化されたヘッダーを書き戻さない、success にしない", async () => {
+    const { h, quiz } = await openReal();
+    await check(h, 1, [cq(quiz, 1).correct]);
+    await check(h, 2, [cq(quiz, 2).correct]);
+    const headerId = findCurrentHeader(h.gh.botComments(PR), HEAD)!.comment.id;
+    h.llm.replyWith(() => {
+      // 出題側が新しい push で古いヘッダーを無効化した想定
+      h.gh.pulls.get(PR)!.headSha = HEAD2;
+      const hc = h.gh.findComment(headerId)!;
+      hc.body = `<!-- pr-quiz:quiz-superseded v=1 id=${quiz.quizId} sha=${HEAD} by=${HEAD2} -->\n## PR理解度クイズ（無効）`;
+      return GRADE_PASS;
+    });
+    const { result } = await say(h, "問3: 2回目は保存した結果を返すので通信しない。空でも保存される。");
+    expect(result.outcome).toBe("stale");
+    expect(h.gh.findComment(headerId)!.body).toContain("pr-quiz:quiz-superseded");
+    expect(h.gh.findComment(headerId)!.body).not.toContain("pr-quiz:store");
+    expect(h.gh.statuses.some((s) => s.update.state === "success")).toBe(false);
+  });
+});
+
+describe("レビュー2 #3: カードのマーカーの値を書き換えても戻す", () => {
+  it("問1カードの n=1 を n=2 にした → 問1カードを正規の本文に戻し、問2カードは変えない", async () => {
+    const { h } = await openReal();
+    const c1 = card(h, 1);
+    const c2before = card(h, 2).body;
+    const before = c1.body;
+    const from = h.gh.humanEdit(c1.id, c1.body.replace(" n=1 ", " n=2 "), "bob");
+    const r = await runCommentFlow(h.ctx, cardEditEvent(h.gh.findComment(c1.id)!, from, "bob"));
+    expect(r.exitCode).toBe(0);
+    const now = h.gh.findComment(c1.id)!.body;
+    expect(leadMarker(now)?.fields.n).toBe("1");
+    expect(now.replace(resultOf(now), "")).toBe(before.replace(resultOf(before), ""));
+    expect(card(h, 2).body).toBe(c2before);
+  });
+
+  it("quiz= を書き換えた → 戻す（カードが消えない）", async () => {
+    const { h, quiz } = await openReal();
+    const c1 = card(h, 1);
+    const from = h.gh.humanEdit(c1.id, c1.body.replace(`quiz=${quiz.quizId}`, "quiz=0000000000000000"), "alice");
+    await runCommentFlow(h.ctx, cardEditEvent(h.gh.findComment(c1.id)!, from, "alice"));
+    expect(leadMarker(h.gh.findComment(c1.id)!.body)?.fields.quiz).toBe(quiz.quizId);
+  });
+});
+
+describe("レビュー2 #4: 記述カードの編集では採点しない・結果欄だけの改ざんも戻す", () => {
+  it("全問そろっていて未採点でも、権限の無い人の記述カード編集では LLM を呼ばない", async () => {
+    const { h, quiz } = await openReal();
+    await check(h, 1, [cq(quiz, 1).correct]);
+    await check(h, 2, [cq(quiz, 2).correct]);
+    // 採点が 429 で止まった想定: 記述の答えはあるが、まだ採点していない
+    h.llm.replyError(new (await import("../../src/shared/errors.js")).RateLimitError("rl", { daily: false, attempts: 4 }));
+    await say(h, "問3: 2回目は保存した結果を返すので通信しない。");
+    const calls = h.llm.callCount;
+    const c3 = card(h, 3);
+    const from = h.gh.humanEdit(c3.id, c3.body.replace("（記述）", "（記述）!"), "bob");
+    const r = await runCommentFlow(h.ctx, cardEditEvent(h.gh.findComment(c3.id)!, from, "bob"));
+    expect(r.outcome).toBe("free_card_restored");
+    expect(h.llm.callCount).toBe(calls);
+    expect(card(h, 3).body).not.toContain("（記述）!");
+  });
+
+  it("PR作者が記述カードの結果欄だけを書き換えた → 戻す", async () => {
+    const { h } = await openReal();
+    const c3 = card(h, 3);
+    const before = c3.body;
+    const from = h.gh.humanEdit(c3.id, c3.body.replace("**状態**: 未回答", "**結果**: 正解です（1回目の採点）"), "alice");
+    await runCommentFlow(h.ctx, cardEditEvent(h.gh.findComment(c3.id)!, from, "alice"));
+    expect(card(h, 3).body).toBe(before);
+  });
+});
+
+describe("レビュー2 #5: ネットワーク障害は「JSON 不正」として作り直さない", () => {
+  it("fetch が常に失敗 → maxAttempts 回で LlmError（QuizValidationError にしない、2周目もしない）", async () => {
+    let calls = 0;
+    const llm = new GeminiClient({
+      apiKey: TEST_GEMINI_KEY,
+      model: DEFAULT_CONFIG.model,
+      retry: DEFAULT_CONFIG.retry,
+      clock: new FakeClock(),
+      fetch: async () => {
+        calls++;
+        throw new TypeError("fetch failed");
+      },
+    });
+    const diff = prepareDiff(diffFixture("small"), DEFAULT_CONFIG);
+    const err = await generateQuiz(
+      { repo: "alice/sample", pr: 12, headSha: "a".repeat(40), title: "t", body: "", diff },
+      llm,
+      DEFAULT_CONFIG,
+      { randomId: () => "9f2c1a7e4b3d4e0f", now: () => new Date("2026-12-10T03:00:00Z") },
+    ).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(LlmError);
+    expect((err as LlmError).invalidOutput).toBe(false);
+    expect(calls).toBe(DEFAULT_CONFIG.retry.maxAttempts);
+  });
+});
+
+describe("レビュー2 #6: 権限の無い人のチェックで、他のカードのヒントを消さない", () => {
+  it("不合格のあと bob が問1をチェック → 問1だけ書き戻し、問2・問3の結果欄と Status は変えない", async () => {
+    const { h, quiz } = await openReal();
+    const q1 = cq(quiz, 1);
+    await check(h, 1, [q1.choices.find((c) => c.id !== q1.correct)!.id]);
+    await check(h, 2, [cq(quiz, 2).correct]);
+    h.llm.replyJson(GRADE_FAIL);
+    await say(h, "問3: 2回目は通信しない。");
+    const c2 = card(h, 2).body;
+    const c3 = card(h, 3).body;
+    const statusCount = h.gh.statuses.length;
+    const c1 = card(h, 1);
+    const from = h.gh.humanEdit(c1.id, c1.body.replace(/- \[[xX ]\] /g, "- [ ] ").replace(`- [ ] ${q1.correct}. `, `- [x] ${q1.correct}. `), "bob");
+    const r = await runCommentFlow(h.ctx, cardEditEvent(h.gh.findComment(c1.id)!, from, "bob"));
+    expect(r.outcome).toBe("unauthorized_card_restored");
+    expect(card(h, 2).body).toBe(c2);
+    expect(card(h, 3).body).toBe(c3);
+    expect(h.gh.statuses.length).toBe(statusCount);
+    expect(resultOf(card(h, 1).body)).toContain("編集した人: bob");
+  });
+});

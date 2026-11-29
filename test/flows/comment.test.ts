@@ -209,7 +209,7 @@ describe("comment flow: カードで答える", () => {
     const original = c.body;
     const from = h.gh.humanEdit(c.id, withChecks(c.body, ["C"]), "bob");
     const r = await runCommentFlow(h.ctx, cardEditEvent(h.gh.findComment(c.id)!, from, "bob"));
-    expect(r.outcome).toBe("incomplete");
+    expect(r.outcome).toBe("unauthorized_card_restored"); // 書き戻しだけをして終わる（他のカード・Status には触れない）
     const now = card(h, 1).body;
     expect(now).not.toContain("- [x]");
     expect(resultOf(now)).toBe("**状態**: 回答できるのはPR作者かリポジトリのオーナーだけです（編集した人: bob）");
@@ -227,7 +227,7 @@ describe("comment flow: カードで答える", () => {
     const from = h.gh.humanEdit(c.id, withChecks(c.body, ["C"]), "bob");
     ev.changes = { body: { from } };
     const r = await runCommentFlow(h.ctx, ev);
-    expect(r.outcome).toBe("incomplete");
+    expect(r.outcome).toBe("unauthorized_card_restored");
     expect(card(h, 1).body).not.toContain("- [x]");
     expect(resultOf(card(h, 1).body)).toContain("編集した人: bob");
   });
