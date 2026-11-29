@@ -1,0 +1,50 @@
+# フォーク通知の再利用ワークフロー（SPEC 2.8 b / 5.4 / 12.2）。
+# - workflow_run（base リポジトリの文脈）で呼ばれる。シークレットは受け取らない・使わない
+# - PR のコードは checkout も実行もしない。checkout するのは pr-quiz 自身のコードだけ
+# - head SHA・フォークの owner・ブランチ名（攻撃者が決められる値）は env で渡し、run: に直接展開しない
+name: pr-quiz fork notice (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      pr_quiz_ref:
+        description: 動かす pr-quiz の版（呼び出しの @v1 と合わせる）
+        type: string
+        required: false
+        default: v1
+
+permissions: {}
+
+jobs:
+  notice:
+    name: fork notice
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+      issues: write
+      statuses: write
+    steps:
+      - name: Checkout pr-quiz (not the PR code)
+        uses: actions/checkout@v5
+        with:
+          repository: niwanowa/pr-quiz
+          ref: ${{ inputs.pr_quiz_ref }}
+          persist-credentials: false
+      - name: Setup Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Post fork notice
+        run: node dist/fork-notice.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_QUIZ_FORK_EVENT: ${{ github.event.workflow_run.event }}
+          PR_QUIZ_FORK_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          PR_QUIZ_FORK_HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+          PR_QUIZ_FORK_HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          PR_QUIZ_FORK_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}

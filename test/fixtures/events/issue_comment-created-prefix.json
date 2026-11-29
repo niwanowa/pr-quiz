@@ -1,0 +1,49 @@
+{
+  "action": "created",
+  "issue": {
+    "number": 12,
+    "title": "本の一覧をキャッシュする",
+    "state": "open",
+    "user": {
+      "login": "alice",
+      "id": 101,
+      "type": "User"
+    },
+    "labels": [],
+    "pull_request": {
+      "url": "https://api.github.com/repos/alice/sample/pulls/12",
+      "html_url": "https://github.com/alice/sample/pull/12"
+    },
+    "body": "fetchBooks にキャッシュを入れました。"
+  },
+  "comment": {
+    "id": 2001,
+    "body": "問3: 2回目はキャッシュから返すので通信しない。1回目が空配列でも保存されるので、2回目も通信しない。\n",
+    "user": {
+      "login": "alice",
+      "id": 101,
+      "type": "User"
+    },
+    "author_association": "OWNER",
+    "created_at": "2026-12-10T03:06:00Z",
+    "updated_at": "2026-12-10T03:06:00Z"
+  },
+  "repository": {
+    "id": 1,
+    "name": "sample",
+    "full_name": "alice/sample",
+    "private": false,
+    "owner": {
+      "login": "alice",
+      "id": 101,
+      "type": "User"
+    },
+    "html_url": "https://github.com/alice/sample",
+    "default_branch": "main"
+  },
+  "sender": {
+    "login": "alice",
+    "id": 101,
+    "type": "User"
+  }
+}

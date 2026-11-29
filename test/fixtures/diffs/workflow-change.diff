@@ -1,0 +1,26 @@
+diff --git a/.github/workflows/build.yml b/.github/workflows/build.yml
+index 4444444..5555555 100644
+--- a/.github/workflows/build.yml
++++ b/.github/workflows/build.yml
+@@ -10,7 +10,8 @@ jobs:
+     runs-on: ubuntu-latest
+     steps:
+       - uses: actions/checkout@v4
+-      - run: npm test
++      - run: npm ci
++      - run: npm test -- --reporter=dot
+ 
+diff --git a/src/api/books.ts b/src/api/books.ts
+index 1111111..2222222 100644
+--- a/src/api/books.ts
++++ b/src/api/books.ts
+@@ -1,6 +1,8 @@
+ import { http } from "./http";
+ 
+ export async function fetchBooks(userId: string): Promise<Book[]> {
++  if (userId === "") {
++    throw new Error("userId is required");
++  }
+   const res = await http.get(`/users/${userId}/books`);
+   return res.data;
+ }

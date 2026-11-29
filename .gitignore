@@ -1,0 +1,8 @@
+node_modules/
+coverage/
+*.log
+.env
+.env.*
+# 設計案はリポジトリに入れない
+DESIGN-draft.md
+# dist/ は統合時にリーダーがビルドしてコミットする（無視しない）

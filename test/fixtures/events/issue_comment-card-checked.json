@@ -1,0 +1,55 @@
+{
+  "action": "edited",
+  "changes": {
+    "body": {
+      "from": "<!-- pr-quiz:card v=1 quiz=9f2c1a7e4b3d4e0f n=1 kind=choice sha=abc1234def5678abc1234def5678abc1234def56 -->\n### 問1 / 3（選択肢）\n\nfetchBooks() の先頭に追加された if 文の役割として正しいものはどれですか？\n\n- [ ] A. 通信に失敗したときに、空の一覧を返して処理を続ける\n- [ ] B. ユーザーIDが空文字のときに、処理を途中で打ち切る\n- [ ] C. 保存済みの結果があれば、通信をしないでそれを返す\n- [ ] D. 取得した一覧を、タイトルの順番に並べ替えて返す\n\n1つだけチェックを入れてください。\n\n<!-- pr-quiz:result -->\n**状態**: 未回答\n<!-- /pr-quiz:result -->\n"
+    }
+  },
+  "issue": {
+    "number": 12,
+    "title": "本の一覧をキャッシュする",
+    "state": "open",
+    "user": {
+      "login": "alice",
+      "id": 101,
+      "type": "User"
+    },
+    "labels": [],
+    "pull_request": {
+      "url": "https://api.github.com/repos/alice/sample/pulls/12",
+      "html_url": "https://github.com/alice/sample/pull/12"
+    },
+    "body": "fetchBooks にキャッシュを入れました。"
+  },
+  "comment": {
+    "id": 1001,
+    "body": "<!-- pr-quiz:card v=1 quiz=9f2c1a7e4b3d4e0f n=1 kind=choice sha=abc1234def5678abc1234def5678abc1234def56 -->\n### 問1 / 3（選択肢）\n\nfetchBooks() の先頭に追加された if 文の役割として正しいものはどれですか？\n\n- [ ] A. 通信に失敗したときに、空の一覧を返して処理を続ける\n- [ ] B. ユーザーIDが空文字のときに、処理を途中で打ち切る\n- [x] C. 保存済みの結果があれば、通信をしないでそれを返す\n- [ ] D. 取得した一覧を、タイトルの順番に並べ替えて返す\n\n1つだけチェックを入れてください。\n\n<!-- pr-quiz:result -->\n**状態**: 未回答\n<!-- /pr-quiz:result -->\n",
+    "user": {
+      "login": "github-actions[bot]",
+      "id": 41898282,
+      "type": "Bot"
+    },
+    "author_association": "NONE",
+    "created_at": "2026-12-10T03:00:02Z",
+    "updated_at": "2026-12-10T03:05:00Z",
+    "html_url": "https://github.com/alice/sample/pull/12#issuecomment-1001"
+  },
+  "repository": {
+    "id": 1,
+    "name": "sample",
+    "full_name": "alice/sample",
+    "private": false,
+    "owner": {
+      "login": "alice",
+      "id": 101,
+      "type": "User"
+    },
+    "html_url": "https://github.com/alice/sample",
+    "default_branch": "main"
+  },
+  "sender": {
+    "login": "alice",
+    "id": 101,
+    "type": "User"
+  }
+}
