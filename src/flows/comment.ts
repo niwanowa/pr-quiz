@@ -157,7 +157,9 @@ export async function runCommentFlow(ctx: FlowContext, event: IssueCommentEvent)
           eventCard.n === before.n &&
           eventCard.kind === before.kind &&
           eventCard.sha.toLowerCase() === before.sha.toLowerCase();
-        if (before !== null && !same) {
+        // 編集前がカードでなかった（無効化済みカードや他のボットのコメントにマーカーを貼った）→ 何もしない（2.3-3 a）
+        if (before === null) return ignore("not_card_before");
+        if (!same) {
           eventCard = { ...before, comment: current };
           adoptCard = true;
         }
@@ -428,7 +430,8 @@ class AnswerRun {
     // 記述の答えはコメントから拾うので、この問を未回答にはしない
     if (ev !== null && ev.card.kind === "free") {
       const ref = this.cards.get(ev.card.n);
-      if (ref !== undefined) {
+      // イベントのコメントそのものがこの問のカードであるときだけ（別のコメントの編集で本物のカードを書き換えない）
+      if (ref !== undefined && ref.comment.id === ev.card.comment.id) {
         const n = ev.card.n;
         const canonicalBlank = this.blank(this.canonical(n, ""));
         const from = ev.event.changes?.body?.from;
@@ -465,7 +468,7 @@ class AnswerRun {
       const canonicalBlank = this.blank(this.canonical(q.n, ""));
       let plan: CardPlan = { ref, override: null, problem: null };
 
-      if (ev !== null && ev.card.n === q.n) {
+      if (ev !== null && ev.card.n === q.n && ev.card.comment.id === ref.comment.id) {
         const from = ev.event.changes?.body?.from;
         if (!ev.senderOk) {
           // 書き戻す先: 編集前の本文が正規の形（チェックだけの違い）ならそれ、違えば正規の本文

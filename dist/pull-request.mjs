@@ -2701,7 +2701,8 @@ async function runPullRequestFlow(ctx, event) {
         headSha: sha,
         title: pull.title,
         body: pull.body.slice(0, 2e3),
-        diff: prepared
+        // patch が省略されたファイルがあれば、一部のファイルだけから出題したことをヘッダーとプロンプトに出す
+        diff: omittedKept.length > 0 ? { ...prepared, truncated: true } : prepared
       },
       ctx.llm,
       config,

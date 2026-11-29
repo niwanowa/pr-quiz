@@ -2592,7 +2592,8 @@ async function runCommentFlow(ctx, event) {
       if (current !== void 0 && from !== void 0) {
         const before = readCard({ ...current, body: from });
         const same = eventCard !== null && before !== null && eventCard.quizId === before.quizId && eventCard.n === before.n && eventCard.kind === before.kind && eventCard.sha.toLowerCase() === before.sha.toLowerCase();
-        if (before !== null && !same) {
+        if (before === null) return ignore("not_card_before");
+        if (!same) {
           eventCard = { ...before, comment: current };
           adoptCard = true;
         }
@@ -2829,7 +2830,7 @@ var AnswerRun = class {
     const extraProblems = [];
     if (ev !== null && ev.card.kind === "free") {
       const ref = this.cards.get(ev.card.n);
-      if (ref !== void 0) {
+      if (ref !== void 0 && ref.comment.id === ev.card.comment.id) {
         const n = ev.card.n;
         const canonicalBlank = this.blank(this.canonical(n, ""));
         const from = ev.event.changes?.body?.from;
@@ -2854,7 +2855,7 @@ var AnswerRun = class {
       const body = ref.comment.body;
       const canonicalBlank = this.blank(this.canonical(q.n, ""));
       let plan = { ref, override: null, problem: null };
-      if (ev !== null && ev.card.n === q.n) {
+      if (ev !== null && ev.card.n === q.n && ev.card.comment.id === ref.comment.id) {
         const from = ev.event.changes?.body?.from;
         if (!ev.senderOk) {
           const restore = from !== void 0 && this.ctx.ab.classifyCardEdit(canonicalBlank, this.blank(from)) !== "tampered" ? from : this.canonical(q.n, "");

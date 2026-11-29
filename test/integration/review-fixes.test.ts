@@ -372,3 +372,35 @@ describe("レビュー2 #6: 権限の無い人のチェックで、他のカー�
     expect(resultOf(card(h, 1).body)).toContain("編集した人: bob");
   });
 });
+
+// ---- レビュー3回目（最終）の指摘 ----
+describe("レビュー3 #1: カードでなかったボットのコメントにマーカーを貼る編集は無視する", () => {
+  it("parse-error コメントに問1カードのマーカーを貼る → 何もしない、本物の問1カードはそのまま", async () => {
+    const { h, quiz } = await openReal();
+    await check(h, 1, [cq(quiz, 1).correct]);
+    await say(h, "## 回答\n1. E"); // parse-error コメントを出させる
+    const pe = h.gh.botComments(PR).find((c) => leadMarker(c.body)?.kind === "parse-error")!;
+    const realCard1 = card(h, 1).body;
+    const marker = realCard1.split("\n")[0]!;
+    const from = h.gh.humanEdit(pe.id, `${marker}\n${pe.body}`, "bob");
+    const ev = cardEditEvent(h.gh.findComment(pe.id)!, from, "bob");
+    const r = await runCommentFlow(h.ctx, ev);
+    expect(r.outcome).toBe("not_card_before");
+    expect(card(h, 1).body).toBe(realCard1);
+  });
+});
+
+describe("レビュー3 #2: patch が省略されたファイルがあれば、一部からの出題と明示する", () => {
+  it("省略ファイル + 通常の変更 → 出題し、truncated の注意書きを出す", async () => {
+    const h = setup({ ab: abDeps });
+    const huge = `diff --git a/src/huge.ts b/src/huge.ts\n--- a/src/huge.ts\n+++ b/src/huge.ts\n${omittedPatchLine("src/huge.ts", 12000, 0)}\n`;
+    h.gh.setDiff(PR, (await import("../fixtures/index.js")).diffFixture("small") + huge);
+    h.llm.replyJson(modelOutputFixture("valid"));
+    const r = await runPullRequestFlow(h.ctx, prEvent("opened"));
+    expect(r.exitCode).toBe(0);
+    const ref = findCurrentHeader(h.gh.botComments(PR), HEAD)!;
+    expect(ref.comment.body).toContain("一部のファイルだけから出題しています");
+    const quiz = openStore(ref.storeData!, { repo: "alice/sample", pr: PR, headSha: HEAD, quizId: ref.quizId }, parseStoreKey(TEST_STORE_KEY_B64));
+    expect(quiz.truncated).toBe(true);
+  });
+});
