@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { runCommentFlow } from "../../src/flows/comment.js";
 import { runPullRequestFlow } from "../../src/flows/pull-request.js";
 import { leadMarker, readState, withoutStoreMarker } from "../../src/github/markers.js";
-import { RateLimitError } from "../../src/shared/errors.js";
+import { LlmError, RateLimitError } from "../../src/shared/errors.js";
 import { findLeak, secretsOf } from "../../src/shared/leak.js";
 import { BOT_LOGIN } from "../fakes/fake-github.js";
 import { commentFixture, eventFixture, modelOutputFixture, secretQuizFixture } from "../fixtures/index.js";
@@ -502,6 +502,25 @@ describe("comment flow: 誰の回答か・ループ防止", () => {
     const r2 = await check(h, 2, ["A"]); // 同じ答えに付け直す
     expect(r2.outcome).toBe("passed");
     expect(h.gh.findComment(rl!.id)!.body).toContain("state=resolved");
+  });
+
+  it("採点で llm_error → エラーコメント（grade）。その後の採点が成功 → 解消に書き換える（#6）", async () => {
+    const h = await ready();
+    await check(h, 1, ["C"]);
+    await check(h, 2, ["A"]);
+    h.llm.replyError(new LlmError("gemini: HTTP 503", { httpStatus: 503 }));
+    const { result } = await say(h, commentFixture("answer-prefix"));
+    expect(result).toEqual({ exitCode: 1, outcome: "error:llm_error" });
+    const err = h.gh.botComments(PR).find((c) => leadMarker(c.body)?.kind === "error");
+    expect(err?.body).toContain("phase=grade");
+    expect(err?.body).toContain("code=llm_error");
+
+    h.llm.replyJson(GRADE_PASS);
+    const r2 = await check(h, 2, ["A"]);
+    expect(r2.outcome).toBe("passed");
+    const resolved = h.gh.findComment(err!.id)!.body;
+    expect(leadMarker(resolved)?.fields).toEqual({ phase: "grade", sha: HEAD, code: "llm_error", state: "resolved" });
+    expect(resolved).toContain("## pr-quiz を実行できませんでした（解消しました）");
   });
 
   it("store が壊れている → store_error、pending、exit 1", async () => {

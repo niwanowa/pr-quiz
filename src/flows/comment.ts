@@ -47,7 +47,7 @@ import {
   missingLlm,
   normalizeNewlines,
   readStoreKey,
-  resolveRateLimit,
+  resolveTransientFailures,
   upsertBotComment,
 } from "./common.js";
 import type { FlowContext, FlowResult } from "./context.js";
@@ -293,7 +293,7 @@ export async function runCommentFlow(ctx: FlowContext, event: IssueCommentEvent)
     run.precheckResults(outcome.cards);
     await run.writeHeader(progress, notices, outcome.state);
     await run.writeCards(outcome.cards);
-    await resolveRateLimit(ctx, pr, comments, "grade", quiz.headSha, quiz.model);
+    await resolveTransientFailures(ctx, pr, comments, "grade", quiz.headSha, quiz.model);
 
     if (grade.passed && outcome.state.passed) {
       // 2.3-12 合格

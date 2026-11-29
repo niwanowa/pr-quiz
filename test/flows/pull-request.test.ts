@@ -196,6 +196,40 @@ describe("pull_request flow: 出題", () => {
     expect(successStatuses(h)).toHaveLength(0);
   });
 
+  it("出題で llm_error（503 x4）→ エラーコメント。その後の再実行で出題に成功 → 解消に書き換える（#6）", async () => {
+    const h = setup();
+    h.llm.replyError(new LlmError("gemini: HTTP 503", { httpStatus: 503 }));
+    const r = await runPullRequestFlow(h.ctx, prEvent("opened"));
+    expect(r).toEqual({ exitCode: 1, outcome: "error:llm_error" });
+    const errs = h.gh.botComments(PR).filter((c) => leadMarker(c.body)?.kind === "error");
+    expect(errs).toHaveLength(1);
+    expect(errs[0]?.body).toContain("HTTP 503");
+    expect(errs[0]?.body).toContain("**pending のまま**");
+
+    await openQuiz(h);
+    const resolved = h.gh.findComment(errs[0]!.id)!;
+    expect(leadMarker(resolved.body)).toEqual({
+      kind: "error",
+      fields: { phase: "generate", sha: HEAD, code: "llm_error", state: "resolved" },
+    });
+    expect(resolved.body).toContain("## pr-quiz を実行できませんでした（解消しました）");
+    expect(resolved.body).toContain("その後の再実行で処理できました。");
+    expect(resolved.body).not.toContain("pending のまま");
+    expect(resolved.body).not.toContain("Re-run jobs");
+    expect(h.gh.botComments(PR).filter((c) => leadMarker(c.body)?.kind === "error")).toHaveLength(1);
+    expect(successStatuses(h)).toHaveLength(0);
+  });
+
+  it("llm_error 以外のエラーコメントは、出題に成功しても書き換えない", async () => {
+    const h = setup();
+    h.gh.failNext("getDiff", new Error("boom"));
+    await runPullRequestFlow(h.ctx, prEvent("opened"));
+    const internal = h.gh.botComments(PR).find((c) => leadMarker(c.body)?.fields.code === "internal")!;
+    const before = internal.body;
+    await openQuiz(h);
+    expect(h.gh.findComment(internal.id)!.body).toBe(before);
+  });
+
   it("シークレット未設定 → エラーコメント、pending、exit 1、LLM 0回", async () => {
     const h = setup({ noLlm: true });
     const r = await runPullRequestFlow(h.ctx, prEvent("opened"));

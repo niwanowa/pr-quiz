@@ -182,6 +182,21 @@ export function errorComment(i: ErrorCommentInput): string {
   ].join("\n") + "\n";
 }
 
+/**
+ * llm_error（Gemini API のエラー）が、その後の同じ phase の再実行で解消したときの本文（#6）。
+ * 429 の解消（rateLimitResolvedComment）と同じ扱い。マーカーは code を残し state=resolved を足す。
+ */
+export function llmErrorResolvedComment(phase: Phase, sha: string, runUrl: string): string {
+  return [
+    formatMarker("error", { phase, sha, code: "llm_error", state: "resolved" }),
+    "## pr-quiz を実行できませんでした（解消しました）",
+    "",
+    "その後の再実行で処理できました。",
+    "",
+    `<sub>pr-quiz · ${runLink(runUrl)}</sub>`,
+  ].join("\n") + "\n";
+}
+
 // ---- quiz-skip（3.6.8） ----
 
 /** actor はタイムラインの actor.login。マーカーの値に入れるので空白などは落とす */

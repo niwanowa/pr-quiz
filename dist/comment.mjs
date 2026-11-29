@@ -2286,6 +2286,16 @@ function errorComment(i) {
     `<sub>pr-quiz \xB7 ${runLink(i.runUrl)}</sub>`
   ].join("\n") + "\n";
 }
+function llmErrorResolvedComment(phase, sha, runUrl) {
+  return [
+    formatMarker("error", { phase, sha, code: "llm_error", state: "resolved" }),
+    "## pr-quiz \u3092\u5B9F\u884C\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F\uFF08\u89E3\u6D88\u3057\u307E\u3057\u305F\uFF09",
+    "",
+    "\u305D\u306E\u5F8C\u306E\u518D\u5B9F\u884C\u3067\u51E6\u7406\u3067\u304D\u307E\u3057\u305F\u3002",
+    "",
+    `<sub>pr-quiz \xB7 ${runLink(runUrl)}</sub>`
+  ].join("\n") + "\n";
+}
 
 // src/github/owner.ts
 var caches = /* @__PURE__ */ new WeakMap();
@@ -2434,13 +2444,22 @@ async function upsertBotComment(ctx, pr, comments, kind, match, body) {
   }
   return ctx.port.createComment(pr, body);
 }
-async function resolveRateLimit(ctx, pr, comments, phase, sha, model) {
+async function resolveTransientFailures(ctx, pr, comments, phase, sha, model) {
   const open = findBotComment(comments, "ratelimit", { phase, sha, state: "open" });
-  if (open === null) return;
-  try {
-    await ctx.port.updateComment(open.id, rateLimitResolvedComment(phase, sha, model, ctx.runUrl));
-  } catch (err) {
-    ctx.logger.warn("\u30EC\u30FC\u30C8\u5236\u9650\u30B3\u30E1\u30F3\u30C8\u3092\u89E3\u6D88\u306B\u66F8\u304D\u63DB\u3048\u3089\u308C\u307E\u305B\u3093\u3067\u3057\u305F", { error: errName(err) });
+  if (open !== null) {
+    try {
+      await ctx.port.updateComment(open.id, rateLimitResolvedComment(phase, sha, model, ctx.runUrl));
+    } catch (err) {
+      ctx.logger.warn("\u30EC\u30FC\u30C8\u5236\u9650\u30B3\u30E1\u30F3\u30C8\u3092\u89E3\u6D88\u306B\u66F8\u304D\u63DB\u3048\u3089\u308C\u307E\u305B\u3093\u3067\u3057\u305F", { error: errName(err) });
+    }
+  }
+  const llmErr = findBotComment(comments, "error", { phase, sha, code: "llm_error" });
+  if (llmErr !== null && leadMarker(llmErr.body)?.fields.state !== "resolved") {
+    try {
+      await ctx.port.updateComment(llmErr.id, llmErrorResolvedComment(phase, sha, ctx.runUrl));
+    } catch (err) {
+      ctx.logger.warn("Gemini API \u306E\u30A8\u30E9\u30FC\u30B3\u30E1\u30F3\u30C8\u3092\u89E3\u6D88\u306B\u66F8\u304D\u63DB\u3048\u3089\u308C\u307E\u305B\u3093\u3067\u3057\u305F", { error: errName(err) });
+    }
   }
 }
 function errName(err) {
@@ -2701,7 +2720,7 @@ async function runCommentFlow(ctx, event) {
     run.precheckResults(outcome.cards);
     await run.writeHeader(progress, notices, outcome.state);
     await run.writeCards(outcome.cards);
-    await resolveRateLimit(ctx, pr, comments, "grade", quiz.headSha, quiz.model);
+    await resolveTransientFailures(ctx, pr, comments, "grade", quiz.headSha, quiz.model);
     if (grade.passed && outcome.state.passed) {
       const body = passComment(quiz.quizId, quiz.headSha, ctx.ab.renderPassBody(pub), ctx.runUrl);
       guard.general(body, "pass comment");

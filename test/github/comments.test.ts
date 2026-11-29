@@ -4,6 +4,7 @@ import {
   errorComment,
   forkComment,
   LeakGuard,
+  llmErrorResolvedComment,
   passComment,
   rateLimitComment,
   rateLimitResolvedComment,
@@ -50,6 +51,14 @@ describe("comments の本文", () => {
       .toContain("- 理由: `QUIZ_STORE_KEY` が設定されていません");
     expect(errorComment({ phase: "grade", sha: SHA, code: "llm_error", detail: { kind: "http", status: 403 }, runUrl: "u" }))
       .toContain("HTTP 403");
+  });
+
+  it("llm_error の解消: state=resolved、見出しと1行の本文、pending と Re-run の文言なし（#6）", () => {
+    const r = llmErrorResolvedComment("generate", SHA, "u");
+    expect(leadMarker(r)).toEqual({ kind: "error", fields: { phase: "generate", sha: SHA, code: "llm_error", state: "resolved" } });
+    expect(r).toContain("## pr-quiz を実行できませんでした（解消しました）\n\nその後の再実行で処理できました。");
+    expect(r).not.toContain("pending");
+    expect(r).not.toContain("Re-run jobs");
   });
 
   it("quiz-skip: actor を差し込む。オーナー以外・判定失敗の1行", () => {

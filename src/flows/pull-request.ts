@@ -34,7 +34,7 @@ import {
   errName,
   handleFailure,
   readStoreKey,
-  resolveRateLimit,
+  resolveTransientFailures,
   SecretError,
   upsertBotComment,
 } from "./common.js";
@@ -201,7 +201,7 @@ export async function runPullRequestFlow(ctx: FlowContext, event: PullRequestEve
 
     const headerId = await postQuiz(ctx, pull, quiz, prepared.touchesWorkflows, key, guard);
     targetUrl = commentUrl(ctx, pr, headerId);
-    await resolveRateLimit(ctx, pr, comments, "generate", sha, quiz.model);
+    await resolveTransientFailures(ctx, pr, comments, "generate", sha, quiz.model);
     logger.info("出題しました", { pr, questions: quiz.questions.length });
     return { exitCode: 0, outcome: "quiz_posted" };
   } catch (err) {
@@ -340,7 +340,7 @@ async function resumeExisting(
     { state: "pending", reason: "awaiting_answer", questionCount: pub.questions.length },
     headerUrl,
   );
-  await resolveRateLimit(ctx, pr, comments, "generate", quiz.headSha, quiz.model);
+  await resolveTransientFailures(ctx, pr, comments, "generate", quiz.headSha, quiz.model);
   return { exitCode: 0, outcome: missing.length > 0 ? "cards_added" : "already_posted" };
 }
 
